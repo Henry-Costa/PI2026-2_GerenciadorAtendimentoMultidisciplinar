@@ -13,8 +13,6 @@ const observerPassword = process.env.PI_DEMO_TEST_OBSERVER;
 const evidence = process.env.PI_DEMO_TEST_EVIDENCE;
 const expectedProfile = process.env.PI_DEMO_TEST_PROFILE;
 const suffix = randomUUID().slice(0, 8).toUpperCase();
-const professional = 'Funcionário Fictício ' + suffix;
-const student = 'Aluno Fictício ' + suffix;
 const day = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
 }).format(new Date());
@@ -45,6 +43,16 @@ async function visible(locator) {
   await locator.waitFor({ state: 'visible' });
 }
 
+async function availableName(page, endpoint, givenNames, surnames) {
+  const result = await page.request.get(origin + '/api/' + endpoint);
+  assert.equal(result.status(), 200);
+  const used = new Set((await result.json()).map((row) => row.full_name));
+  const names = givenNames.flatMap((givenName) => surnames.map((surname) => givenName + ' ' + surname));
+  const available = names.find((name) => !used.has(name));
+  assert.ok(available, 'O conjunto de nomes fictícios para o teste está ocupado.');
+  return available;
+}
+
 async function screenshot(page, name) {
   if (evidence) await page.screenshot({
     path: join(evidence, name + '.png'),
@@ -54,7 +62,7 @@ async function screenshot(page, name) {
   });
 }
 
-async function appointment(page, hour) {
+async function appointment(page, hour, student, professional) {
   await page.getByRole('button', { name: 'Novo agendamento' }).click();
   const form = page.getByRole('dialog');
   await form.locator('[name=student_id]').selectOption({ label: student });
@@ -120,6 +128,10 @@ async function main() {
     if (expectedProfile) assert.equal(await page.locator('#profile-name').innerText(), expectedProfile);
     console.log('PASS senha inválida recusada e login correto com nome administrativo conferido');
 
+    await page.setViewportSize({ width: 1280, height: 640 });
+    const reportLink = page.getByRole('link', { name: 'Relatórios', exact: true });
+    const reportHeading = page.getByRole('heading', { name: 'Relatório de atendimentos', exact: true });
+    const messagesHeading = page.getByRole('heading', { name: 'Painel de lembretes', exact: true });
     for (const [title, section] of [
       ['Atendimentos', 'Atendimentos registrados'],
       ['Relatórios', 'Relatório de atendimentos'],
@@ -130,10 +142,26 @@ async function main() {
       await visible(page.getByRole('heading', { name: section, exact: true }));
       await page.locator('#page-content[aria-busy=false], #page-content:not([aria-busy])').waitFor();
       assert.equal(await page.locator('#page-content [role=alert]').count(), 0);
+      assert.equal(await page.evaluate(() => window.scrollY), 0, 'A aba ' + title + ' deve abrir no topo.');
       if (title === 'Relatórios') {
         await visible(page.getByText('Valores previstos não representam pagamentos recebidos.'));
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await page.waitForFunction(() => window.scrollY > 0);
+        await reportLink.click();
+        assert.equal(await page.evaluate(() => window.scrollY), 0, 'Reabrir a mesma aba deve voltar ao topo.');
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await page.waitForFunction(() => window.scrollY > 0);
+      }
+      if (title === 'Comunicações') {
+        await page.goBack();
+        await visible(reportHeading);
+        assert.equal(await page.evaluate(() => window.scrollY), 0, 'Voltar pelo navegador deve abrir no topo.');
+        await page.goForward();
+        await visible(messagesHeading);
+        assert.equal(await page.evaluate(() => window.scrollY), 0, 'Avançar pelo navegador deve abrir no topo.');
       }
     }
+    console.log('PASS menu lateral, seleção repetida e histórico do navegador mantêm o topo');
     await page.getByRole('link', { name: 'Tipos de atendimento', exact: true }).click();
     for (const name of ['Psicóloga', 'Psicopedagoga', 'Professora']) {
       await visible(page.getByRole('cell', { name, exact: true }));
@@ -157,6 +185,8 @@ async function main() {
     const cookie = (await context.cookies()).find((entry) => entry.name === 'pi_demo_session');
     assert.ok(cookie?.httpOnly && cookie.sameSite === 'Strict');
     assert.equal(await page.evaluate(() => localStorage.length), 0);
+    const professional = await availableName(page, 'equipe',
+      ['Renata', 'Alice', 'Bruna', 'Cecília'], ['Valença', 'Lemos', 'Neves', 'Dourado']);
     await page.getByRole('button', { name: 'Novo funcionário' }).click();
     const form = page.getByRole('dialog');
     await form.getByLabel('Nome completo').fill(professional);
@@ -173,6 +203,8 @@ async function main() {
     console.log('PASS funcionário criado pela interface (201) e localizado após recarregar');
 
     await page.getByRole('link', { name: 'Alunos' }).click();
+    const student = await availableName(page, 'alunos',
+      ['Beatriz', 'Davi', 'Laura', 'Enzo'], ['Campos', 'Rezende', 'Vieira', 'Moura']);
     await page.getByRole('button', { name: 'Novo aluno' }).click();
     await form.getByLabel('Nome completo').fill(student);
     await form.getByLabel('Data de nascimento').fill('2016-05-16');
@@ -199,7 +231,7 @@ async function main() {
       }, width);
     }
     console.log('PASS painel acompanha redimensionamento de 1920 px para 390 px e volta');
-    await appointment(page, '18:00');
+    await appointment(page, '18:00', student, professional);
     const serviceId = await form.locator('[name=service_type_id]').inputValue();
     const appointmentId = await save(page, 'atendimentos', 201);
     const card = page.getByRole('article').filter({ hasText: student });
@@ -213,7 +245,7 @@ async function main() {
     await screenshot(page, '03-agenda-recarregada');
     console.log('PASS atendimento criado pela interface (201), com os vínculos e 18:00–18:45 após recarregar');
 
-    await appointment(page, '18:15');
+    await appointment(page, '18:15', student, professional);
     await save(page, 'atendimentos', 409);
     await visible(form.getByRole('alert').filter({ hasText: 'Este horário conflita com um atendimento do aluno ou do profissional.' }));
     await screenshot(page, '05-conflito-de-horario');

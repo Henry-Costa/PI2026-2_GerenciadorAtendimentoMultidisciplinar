@@ -40,6 +40,11 @@ const routes = {
 };
 const root = document.querySelector('#page-content');
 const boot = document.querySelector('#boot-message');
+history.scrollRestoration = 'manual';
+
+function scrollToTop() {
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+}
 
 try {
   const profile = await request('/auth/session');
@@ -55,6 +60,14 @@ try {
     el('span', { className: 'navigation-icon', 'aria-hidden': 'true' }, page.icon),
     el('span', { className: 'navigation-link-label' }, page.title))));
   }
+  menu.addEventListener('click', (event) => {
+    const link = event.target.closest('a');
+    if (link?.hash === location.hash && event.button === 0 &&
+        !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      scrollToTop();
+    }
+  });
 
   const shell = document.querySelector('#app-shell');
   const toggle = document.querySelector('#sidebar-toggle');
@@ -99,12 +112,13 @@ try {
     }
     root.replaceChildren(status('Carregando…'));
     root.setAttribute('aria-busy', 'true');
+    scrollToTop();
     const content = el('section', { className: 'feature-page' });
     try {
       await page.mount(content, data);
       if (current === revision) {
         root.replaceChildren(content);
-        root.focus();
+        root.focus({ preventScroll: true });
       }
     } catch (error) {
       if (current === revision) {
