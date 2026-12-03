@@ -1,0 +1,195 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { mkdir } = require('node:fs/promises');
+const { join } = require('node:path');
+const { chromium } = require('playwright');
+const { createClient } = require('@supabase/supabase-js');
+
+const origin = 'http://127.0.0.1:' + (process.env.PORT || 4173);
+const admin = 'admin@pi-demo.example.com';
+const observer = 'verificacao@pi-demo.example.com';
+const adminPassword = process.env.PI_DEMO_TEST_ADMIN;
+const observerPassword = process.env.PI_DEMO_TEST_OBSERVER;
+const evidence = process.env.PI_DEMO_TEST_EVIDENCE;
+const suffix = randomUUID().slice(0, 8).toUpperCase();
+const professional = 'Funcionário Fictício ' + suffix;
+const student = 'Aluno Fictício ' + suffix;
+const day = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date());
+const service = 'Fonoaudiologia · Demo PI';
+
+async function login(page, email, password) {
+  await page.goto(origin);
+  await page.getByLabel('E-mail', { exact: true }).fill(email);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+}
+
+function response(page, path, method) {
+  return page.waitForResponse((res) => new URL(res.url()).pathname === '/api/' + path &&
+    res.request().method() === method);
+}
+
+async function save(page, path, expected) {
+  const saved = response(page, path, 'POST');
+  await page.getByRole('dialog').getByRole('button', { name: 'Salvar' }).click();
+  const result = await saved;
+  const body = await result.json();
+  assert.equal(result.status(), expected, path + ' ' + (body.error ?? ''));
+  return body.id;
+}
+
+async function visible(locator) {
+  await locator.waitFor({ state: 'visible' });
+}
+
+async function screenshot(page, name) {
+  if (evidence) await page.screenshot({ path: join(evidence, name + '.png'), fullPage: true });
+}
+
+async function appointment(page, hour) {
+  await page.getByRole('button', { name: 'Novo agendamento' }).click();
+  const form = page.getByRole('dialog');
+  await form.locator('[name=student_id]').selectOption({ label: student });
+  await form.locator('[name=professional_id]').selectOption({ label: professional });
+  await form.locator('[name=service_type_id]').selectOption({ label: service });
+  await form.getByLabel('Início (horário de Brasília)').fill(day + 'T' + hour);
+}
+
+async function verifyUnauthorized(browser) {
+  const page = await browser.newPage();
+  try {
+    await page.goto(origin + '/painel.html?perfil=admin#equipe');
+    await page.waitForURL('**/index.html');
+    await login(page, observer, observerPassword);
+    await visible(page.getByRole('alert').filter({ hasText: 'Conta sem permissão administrativa para a demonstração.' }));
+
+    const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
+      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    });
+    const { data, error } = await client.auth.signInWithPassword({ email: observer, password: observerPassword });
+    assert.ok(!error && data.session, 'A conta sem privilégio deve autenticar no Supabase.');
+
+    for (const endpoint of ['equipe', 'alunos', 'atendimentos']) {
+      const denied = await page.request.post(origin + '/api/' + endpoint, {
+        headers: { Origin: origin, Authorization: 'Bearer ' + data.session.access_token },
+        data: {},
+      });
+      assert.equal(denied.status(), 401);
+    }
+    const write = await client.rpc('pi_demo_create_student', {
+      p_name: 'Aluno Negado ' + suffix,
+      p_birth: '2016-05-16',
+      p_care_start: day,
+      p_cpf: 'DEMO-NEG-' + suffix,
+      p_rg: 'DEMO-RG-NEG-' + suffix,
+      p_email: null,
+      p_phone: null,
+    });
+    assert.ok(['42501', 'PGRST202'].includes(write.error?.code), 'A gravação direta precisa ser recusada.');
+    await screenshot(page, '04-acesso-negado');
+    console.log('PASS login sem privilégio, três POSTs negados e RPC negada ao usuário autenticado');
+  } finally {
+    await page.close();
+  }
+}
+
+async function main() {
+  assert.ok(adminPassword && observerPassword, 'Carregue as duas credenciais pelo cofre local.');
+  if (evidence) await mkdir(evidence, { recursive: true });
+  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  try {
+    await verifyUnauthorized(browser);
+    const context = await browser.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' });
+    const page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.name));
+
+    await login(page, admin, adminPassword);
+    await visible(page.getByRole('heading', { name: 'Equipe', exact: true }));
+    const cookie = (await context.cookies()).find((entry) => entry.name === 'pi_demo_session');
+    assert.ok(cookie?.httpOnly && cookie.sameSite === 'Strict');
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
+    await page.getByRole('button', { name: 'Novo funcionário' }).click();
+    const form = page.getByRole('dialog');
+    await form.getByLabel('Nome completo').fill(professional);
+    await form.getByLabel('E-mail fictício').fill('func-' + suffix.toLowerCase() + '@pi-demo.example.com');
+    await form.getByLabel('Telefone fictício').fill('00000000000');
+    await form.getByLabel('CPF fictício').fill('DEMO-FUNC-' + suffix);
+    await form.getByLabel('Especialidade').fill('Fonoaudiologia');
+    await form.getByRole('checkbox', { name: service }).check();
+    const professionalId = await save(page, 'equipe', 201);
+    await visible(page.getByRole('cell', { name: professional, exact: true }));
+    await page.reload();
+    await visible(page.getByRole('cell', { name: professional, exact: true }));
+    await screenshot(page, '01-equipe-recarregada');
+    console.log('PASS funcionário criado pela interface (201) e localizado após recarregar');
+
+    await page.getByRole('link', { name: 'Alunos' }).click();
+    await page.getByRole('button', { name: 'Novo aluno' }).click();
+    await form.getByLabel('Nome completo').fill(student);
+    await form.getByLabel('Data de nascimento').fill('2016-05-16');
+    await form.getByLabel('Início dos atendimentos').fill(day);
+    await form.getByLabel('CPF fictício').fill('DEMO-ALUNO-' + suffix);
+    await form.getByLabel('RG fictício').fill('DEMO-RG-' + suffix);
+    await form.getByLabel('E-mail fictício').fill('aluno-' + suffix.toLowerCase() + '@pi-demo.example.com');
+    await form.getByLabel('Telefone fictício').fill('00000000000');
+    const studentId = await save(page, 'alunos', 201);
+    await visible(page.getByRole('cell', { name: student, exact: true }));
+    await page.reload();
+    await visible(page.getByRole('cell', { name: student, exact: true }));
+    await screenshot(page, '02-alunos-recarregados');
+    console.log('PASS aluno criado pela interface (201) e localizado após recarregar');
+
+    await page.getByRole('link', { name: 'Agenda' }).click();
+    await appointment(page, '18:00');
+    const serviceId = await form.locator('[name=service_type_id]').inputValue();
+    const appointmentId = await save(page, 'atendimentos', 201);
+    const card = page.getByRole('article').filter({ hasText: student });
+    await visible(card.getByText('18:00', { exact: true }));
+    await page.reload();
+    await visible(card.getByText('até 18:45', { exact: true }));
+    assert.ok((await card.innerText()).includes(service + ' · ' + professional));
+    await screenshot(page, '03-agenda-recarregada');
+    console.log('PASS atendimento criado pela interface (201), com os vínculos e 18:00–18:45 após recarregar');
+
+    await appointment(page, '18:15');
+    await save(page, 'atendimentos', 409);
+    await visible(form.getByRole('alert').filter({ hasText: 'Este horário conflita com um atendimento do aluno ou do profissional.' }));
+    await screenshot(page, '05-conflito-de-horario');
+    await form.getByRole('button', { name: 'Fechar' }).click();
+    assert.equal(await card.count(), 1);
+    console.log('PASS intervalo sobreposto rejeitado (409) com mensagem na interface');
+
+    const payload = {
+      student_id: studentId, professional_id: professionalId, service_type_id: serviceId,
+      starts_at: new Date(day + 'T18:45:00-03:00').toISOString(),
+    };
+    const requests = await Promise.all([1, 2].map(() => page.request.post(origin + '/api/atendimentos', {
+      headers: { Origin: origin }, data: payload,
+    })));
+    assert.deepEqual(requests.map((res) => res.status()).sort(), [201, 409]);
+    const adjacentId = (await requests.find((res) => res.status() === 201).json()).id;
+    console.log('PASS horário adjacente permitido e concorrência serializada ([201, 409])');
+
+    await page.getByRole('button', { name: 'Sair' }).click();
+    await page.waitForURL('**/index.html');
+    assert.equal((await page.request.get(origin + '/api/auth/session')).status(), 401);
+    assert.deepEqual(errors, []);
+    console.log('PASS encerramento da sessão e navegador sem exceções JavaScript');
+    console.log(JSON.stringify({ suffix, day, professionalId, studentId, appointmentId, adjacentId }));
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch((error) => {
+  let message = error.message;
+  for (const password of [adminPassword, observerPassword]) {
+    if (password) message = message.replaceAll(password, '[credencial]');
+  }
+  console.error(message);
+  process.exitCode = 1;
+});

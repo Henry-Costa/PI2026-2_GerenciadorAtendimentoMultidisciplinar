@@ -1,0 +1,11 @@
+$ErrorActionPreference = 'Stop'
+$backend = Split-Path -Parent $PSScriptRoot
+Push-Location -LiteralPath $backend
+try {
+    $secure = Get-Content -LiteralPath '.env.pi-demo-admin.dpapi' | ConvertTo-SecureString
+    [System.Net.NetworkCredential]::new('', $secure).Password |
+        node --env-file=.env demo/abrir-painel.mjs
+    if ($LASTEXITCODE -ne 0) { throw 'O painel da demonstração não abriu.' }
+} finally {
+    Pop-Location
+}

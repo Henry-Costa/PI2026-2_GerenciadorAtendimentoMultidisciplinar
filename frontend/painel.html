@@ -32,7 +32,7 @@
         </nav>
         <button class="logout-link" id="logout" type="button">
           <span class="navigation-icon" aria-hidden="true">↪</span
-          ><span class="navigation-link-label">Voltar ao início</span>
+          ><span class="navigation-link-label">Sair</span>
         </button>
       </aside>
       <main class="app-main">
@@ -47,17 +47,11 @@
         </header>
         <section class="demo-banner" aria-label="Demonstração">
           <p>
-            <strong>Modo demonstração.</strong> Use dados fictícios. As alterações são descartadas
-            ao recarregar ou sair.
+            <strong>Modo demonstração.</strong> Use dados fictícios. Os cadastros e agendamentos
+            são gravados no Supabase.
           </p>
-          <label for="demo-role"
-            >Perfil da demonstração
-            <select id="demo-role">
-              <option value="admin">Admin</option>
-              <option value="user">Profissional</option>
-            </select>
-          </label>
         </section>
+        <p id="session-feedback" class="feedback error" role="alert" hidden></p>
         <div id="page-content" tabindex="-1"></div>
       </main>
     </div>

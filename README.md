@@ -1,56 +1,47 @@
 # Gerenciador de Atendimento Multidisciplinar
 
-Projeto Integrador do Espaço Bianca Petenão para apoio ao gerenciamento de alunos, profissionais e atendimentos multidisciplinares.
+Projeto Integrador da Fatec para o Espaço Bianca Petenão. A apresentação cobre cadastro de funcionários, cadastro de alunos e agendamento de atendimentos com dados fictícios.
 
-## Estrutura atual
+## Executar no Windows
 
-```text
-frontend/                         Interface estática em HTML, CSS e JavaScript
-  README.md                       Documentação específica da interface
-backend/                          Estrutura inicial da API em TypeScript
-  supabase/
-    migrations/                   Esquema PostgreSQL versionado
-    validation/                   Consultas somente de leitura para validação
-  docs/modelagem-banco.md         Modelos conceitual, lógico e físico
+Use Node.js 24 ou superior, Microsoft Edge e conexão com o Supabase. O servidor local entrega o frontend estático e a API sob o mesmo endereço.
+
+```powershell
+Set-Location -LiteralPath 'D:\zDuzzyDev\PI-4sem\PI2026-2_GerenciadorAtendimentoMultidisciplinar\backend'
+npm.cmd ci
+npm.cmd start
 ```
 
-## Status do projeto
+Abra [http://127.0.0.1:4173](http://127.0.0.1:4173). O backend lê `backend/.env`. Em outra cópia autorizada, use [backend/.env.example](backend/.env.example) como referência e preencha URL e chaves no arquivo local. Mantenha a chave secreta restrita ao servidor.
 
-- O frontend é demonstrativo e utiliza dados fictícios em memória.
-- A estrutura inicial do backend está presente, mas ainda não possui dependências, variáveis de ambiente ou execução configuradas nesta branch.
-- O banco PostgreSQL no Supabase possui uma migration inicial com 15 tabelas, RLS, políticas de acesso, auditoria e bucket privado para documentos.
-- A integração entre frontend, API, autenticação e banco ainda não foi incluída nesta branch.
+No Windows da apresentação, execute em outro PowerShell para abrir o painel como `admin@pi-demo.example.com`, com a credencial protegida pelo perfil do Windows.
 
-## Pré-requisitos
+```powershell
+& 'D:\zDuzzyDev\PI-4sem\PI2026-2_GerenciadorAtendimentoMultidisciplinar\backend\demo\abrir-painel.ps1'
+```
 
-- Navegador atualizado para abrir o frontend.
-- Projeto criado no [Supabase](https://supabase.com/) para aplicar e validar o banco.
+O painel usa uma sessão local de até uma hora. A autenticação é feita pelo Supabase Auth, e o backend verifica a permissão administrativa em cada operação. A sessão local é reiniciada ao parar o servidor. Os registros dos três fluxos continuam no Supabase.
 
-Não há dependências Node.js configuradas nesta branch. Portanto, não é necessário executar `npm install` para usar o frontend ou aplicar a modelagem no Supabase.
+## Apresentação
 
-## Como abrir o frontend
+1. Em **Equipe**, clique em **Novo funcionário**. Preencha um nome fictício, e-mail como `banca.func01@pi-demo.example.com`, telefone `00000000000`, CPF `DEMO-BANCA-FUNC01`, especialidade e um tipo de atendimento. Mantenha o funcionário ativo.
+2. Em **Alunos**, clique em **Novo aluno**. Informe nome e nascimento fictícios, início dos atendimentos e documentos como `DEMO-BANCA-ALUNO01` e `DEMO-BANCA-RG01`.
+3. Em **Agenda**, clique em **Novo agendamento**. Selecione o aluno, o funcionário, o serviço e o horário de Brasília. Salve e recarregue a página. O atendimento reaparece no dia selecionado.
 
-O frontend é estático. Abra a pasta `frontend` em um servidor HTTP local, como a extensão Live Server do VS Code, e acesse `index.html`.
+Para repetir o roteiro, escolha identificadores fictícios exclusivos. Agendamentos sobrepostos do mesmo aluno ou funcionário são recusados.
 
-Não existe processo de build, container Docker ou conexão com a API configurados nesta etapa.
+## Banco e verificação
 
-Consulte [frontend/README.md](frontend/README.md) para detalhes sobre as telas e recursos demonstrativos.
+O esquema de referência está em [backend/supabase/migrations/20261105000000_initial_schema.sql](backend/supabase/migrations/20261105000000_initial_schema.sql). As 15 tabelas iniciais já estão no ambiente do PI, embora a versão inicial esteja ausente no histórico remoto de migrações. A [migração aditiva da apresentação](backend/supabase/migrations/20261203192723_pi_demo_workflows.sql) já está aplicada e registrada sob a versão `20261203192723`.
 
-## Como configurar o banco no Supabase
+A migração insere o catálogo fictício e cria operações transacionais disponíveis somente para a API. O administrador da demonstração é identificado por metadados administrados pelo Supabase Auth. Ele opera no escopo fictício e possui o papel comum no esquema principal. O cadastro do funcionário cria uma identidade Auth bloqueada e registra perfil e serviços em uma única transação. Uma nova tentativa com o mesmo e-mail fictício recupera a identidade se uma interrupção ocorrer entre essas etapas.
 
-1. Crie ou acesse o projeto no Supabase.
-2. Abra **SQL Editor** no painel do projeto.
-3. Execute o conteúdo de [backend/supabase/migrations/20261105000000_initial_schema.sql](backend/supabase/migrations/20261105000000_initial_schema.sql).
-4. Em seguida, execute [backend/supabase/validation/20261105_validate_initial_schema.sql](backend/supabase/validation/20261105_validate_initial_schema.sql).
+Com o servidor aberto, execute o teste no Edge usando as credenciais protegidas da apresentação.
 
-O script de validação apenas consulta o banco: ele confirma tabelas, RLS, políticas, funções, permissões e o bucket privado. Nenhum dado é inserido, alterado ou excluído.
+```powershell
+& 'D:\zDuzzyDev\PI-4sem\PI2026-2_GerenciadorAtendimentoMultidisciplinar\backend\tests\rodar-demo.ps1'
+```
 
-Para a explicação das entidades, relacionamentos e decisões de LGPD, consulte [backend/docs/modelagem-banco.md](backend/docs/modelagem-banco.md).
+O teste grava novos exemplos fictícios e cobre login, cadastro, agendamento, recarga, acesso sem privilégio e conflitos. Para os testes unitários existentes, rode `node --test frontend/tests/agenda.test.mjs` na raiz do projeto.
 
-## Segurança
-
-Chaves, arquivos `.env` e dados reais não devem ser enviados ao repositório. A migration usa RLS para restringir acesso a dados pessoais, financeiros e clínicos.
-
-## Fluxo de colaboração
-
-Desenvolva em branches de funcionalidade, abra PR para `dev` e faça revisão/teste antes de atualizar `main`.
+Consulte [frontend/README.md](frontend/README.md) para a estrutura da interface e [backend/docs/modelagem-banco.md](backend/docs/modelagem-banco.md) para os relacionamentos do banco.

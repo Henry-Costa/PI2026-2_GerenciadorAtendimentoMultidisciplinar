@@ -1,172 +1,78 @@
 import {
-  addDays,
-  dateLabel,
-  dialog,
-  el,
-  field,
-  formSubmit,
-  group,
-  inputDateTime,
-  instant,
-  status,
+  dialog, el, field, formSubmit, group, inputDateTime, instant, money, status,
 } from '../../shared/ui.js';
-import { endOfSession, maxOccurrences, unitMinutes } from './scheduling.js';
+import { endOfSession } from './scheduling.js';
 
-export function appointmentForm(data, day, appointment, onSaved) {
-  const form = el('form', { className: 'feature-form' });
-  const d = dialog(appointment ? 'Editar consulta' : 'Novo agendamento', form);
-  const links = data.listAssignments();
-  if (appointment && !links.some((s) => s.id === appointment.assignment_id))
-    links.push(appointment.assignment);
-  if (!links.length) {
-    form.append(status('Cadastre um paciente com vínculo ativo antes de agendar.'));
-    return;
-  }
-  const binding = field(form, 'assignment_id', 'Paciente / atendimento / profissional', {
-    value: appointment?.assignment_id,
-    options: [
-      { value: '', label: 'Selecione' },
-      ...links.map((s) => ({
-        value: s.id,
-        label: [s.student.full_name, s.service.name, s.professional.full_name].join(' · '),
-      })),
-    ],
-  });
-  const timing = group(form, 'Horário da consulta');
-  const start = field(timing, 'starts_at', 'Início (horário de Brasília)', {
-    type: 'datetime-local',
-    value: appointment ? inputDateTime(appointment.starts_at) : day + 'T09:00',
-  });
-  const units = field(timing, 'session_units', 'Sessão', {
-    value: appointment?.session_units || 1,
-    options: [
-      { value: 1, label: 'Simples' },
-      { value: 2, label: 'Dupla · dois períodos consecutivos' },
-    ],
-  });
-  const end = field(timing, 'ends_at', 'Término previsto', {
-    type: 'datetime-local',
-    readOnly: true,
-    required: false,
-  });
-  const amount = field(timing, 'charged_amount', 'Valor cobrado por consulta (R$)', {
-    type: 'number',
-    min: 0,
-    step: '0.01',
-    value: appointment?.charged_amount,
-    max: '9999999999.99',
-  });
-  const summary = el('p', { className: 'schedule-summary full-width', 'aria-live': 'polite' });
-  timing.append(summary);
-  let repeat, count, seriesNote;
-  if (!appointment) {
-    const series = group(form, 'Repetição');
-    repeat = field(series, 'repeat', 'Frequência', {
-      options: [
-        { value: 'once', label: 'Única' },
-        { value: 'weekly', label: 'Semanal' },
-      ],
-    });
-    count = field(series, 'occurrences', 'Número de consultas (inclui a primeira)', {
-      type: 'number',
-      value: 4,
-      min: 2,
-      max: maxOccurrences,
-      step: 1,
-    });
-    seriesNote = el('p', { className: 'field-note full-width', 'aria-live': 'polite' });
-    series.append(seriesNote);
-    repeat.addEventListener('change', preview);
-    count.addEventListener('input', preview);
-  } else if (appointment.series_id) {
-    form.append(
-      el(
-        'p',
-        { className: 'field-note' },
-        'A edição ou o cancelamento vale apenas para esta ocorrência da série semanal.',
-      ),
-    );
-  }
-  const details = group(form, 'Detalhes da consulta');
-  const state = field(details, 'status', 'Situação da consulta', {
-    value: appointment?.status || 'scheduled',
-    options: [
-      { value: 'scheduled', label: 'Agendado' },
-      { value: 'confirmed', label: 'Confirmado' },
-      ...(appointment ? [{ value: 'cancelled', label: 'Cancelado' }] : []),
-    ],
-  });
-  const recipient = field(details, 'reminder_recipient', 'Destinatário do lembrete', {
-    value: appointment?.reminder_recipient || 'financial_responsible',
-    options: [
-      { value: 'financial_responsible', label: 'Responsável financeiro' },
-      { value: 'student', label: 'Paciente' },
-    ],
-  });
-  const reason = field(details, 'cancellation_reason', 'Motivo do cancelamento', {
-    value: appointment?.cancellation_reason,
-    required: false,
-    maxLength: 500,
-  });
-  function cancellation() {
-    reason.required = state.value === 'cancelled';
-    reason.parentElement.hidden = !reason.required;
-  }
-  function preview() {
-    const link = links.find((s) => s.id === binding.value);
-    const minutes = link ? unitMinutes(link, appointment) * Number(units.value) : 0;
-    end.value =
-      minutes && start.value ? inputDateTime(endOfSession(instant(start.value), minutes, 1)) : '';
-    summary.textContent = minutes
-      ? 'Tempo reservado por consulta: ' + minutes + ' minutos.'
-      : 'Selecione o atendimento para calcular a duração.';
-    if (repeat) {
-      const weekly = repeat.value === 'weekly';
-      count.disabled = !weekly;
-      count.parentElement.hidden = !weekly;
-      seriesNote.hidden = !weekly;
-      seriesNote.textContent =
-        weekly && start.value && count.validity.valid
-          ? 'Última consulta em ' +
-            dateLabel(addDays(start.value.slice(0, 10), (Number(count.value) - 1) * 7)) +
-            ', no mesmo horário.'
-          : '';
+export async function appointmentForm(data, day, onSaved) {
+  const loading = status('Buscando alunos, profissionais e serviços…');
+  const d = dialog('Novo agendamento', loading);
+  try {
+    const [students, professionals, services] = await Promise.all([
+      data.listStudents(), data.listProfessionals(), data.listServices(),
+    ]);
+    if (!d.open) return;
+    const active = professionals.filter((professional) => professional.is_active);
+    if (!students.length || !active.length || !services.length) {
+      loading.replaceWith(status('Cadastre um aluno e um funcionário ativo com um tipo de atendimento antes de agendar.'));
+      return;
     }
-  }
-  function suggestAmount() {
-    const link = links.find((s) => s.id === binding.value);
-    amount.value = link ? (link.agreed_amount * Number(units.value)).toFixed(2) : '';
-    return link;
-  }
-  binding.addEventListener('change', () => {
-    const link = suggestAmount();
-    if (link) recipient.value = link.reminder_recipient;
-    preview();
-  });
-  units.addEventListener('change', () => {
-    suggestAmount();
-    preview();
-  });
-  start.addEventListener('input', preview);
-  state.addEventListener('change', cancellation);
-  cancellation();
-  preview();
-  formSubmit(
-    form,
-    () =>
-      data.saveAppointment(appointment?.id, {
-        assignment_id: binding.value,
-        starts_at: instant(start.value),
-        session_units: Number(units.value),
-        occurrences: repeat?.value === 'weekly' ? Number(count.value) : 1,
-        charged_amount: Number(amount.value),
-        status: state.value,
-        reminder_recipient: recipient.value,
-        cancellation_reason: state.value === 'cancelled' ? reason.value.trim() : '',
-      }),
-    () => {
+    const form = el('form', { className: 'feature-form' });
+    const assignment = group(form, 'Atendimento');
+    const choices = (records) => [
+      { value: '', label: 'Selecione' },
+      ...records.map((record) => ({ value: record.id, label: record.full_name })),
+    ];
+    const student = field(assignment, 'student_id', 'Aluno', { options: choices(students) });
+    const professional = field(assignment, 'professional_id', 'Profissional', { options: choices(active) });
+    const service = field(assignment, 'service_type_id', 'Tipo de atendimento', {
+      options: [{ value: '', label: 'Selecione o profissional primeiro' }],
+    });
+
+    const timing = group(form, 'Horário da consulta');
+    const start = field(timing, 'starts_at', 'Início (horário de Brasília)', {
+      type: 'datetime-local', value: day + 'T09:00',
+    });
+    const end = field(timing, 'ends_at', 'Término previsto', {
+      type: 'datetime-local', readOnly: true, required: false,
+    });
+    const duration = status('');
+    duration.classList.add('full-width');
+    timing.append(duration);
+
+    function preview() {
+      const selected = services.find((v) => v.id === service.value);
+      end.value = selected && start.value
+        ? inputDateTime(endOfSession(instant(start.value), selected.default_duration_minutes, 1))
+        : '';
+      duration.textContent = selected
+        ? `${selected.default_duration_minutes} minutos · ${money(selected.default_amount)}`
+        : '';
+    }
+
+    professional.addEventListener('change', () => {
+      const chosen = active.find((v) => v.id === professional.value);
+      const compatible = services.filter((v) => chosen?.services.some((s) => s.service_type_id === v.id));
+      service.replaceChildren(
+        el('option', { value: '' }, compatible.length ? 'Selecione' : 'Nenhum serviço disponível'),
+        ...compatible.map((v) => el('option', { value: v.id }, v.name)),
+      );
+      if (compatible.length === 1) service.value = compatible[0].id;
+      preview();
+    });
+    service.addEventListener('change', preview);
+    start.addEventListener('input', preview);
+
+    formSubmit(form, () => data.bookAppointment({
+      student_id: student.value,
+      professional_id: professional.value,
+      service_type_id: service.value,
+      starts_at: instant(start.value),
+    }), async () => {
       d.close();
-      return onSaved(start.value.slice(0, 10));
-    },
-  );
+      await onSaved(start.value.slice(0, 10));
+    });
+    loading.replaceWith(form);
+  } catch (error) {
+    loading.replaceWith(status(error.message, true));
+  }
 }
