@@ -4,7 +4,7 @@ import {
 import { normalizeSearch } from '../../shared/validation.js';
 import { calendar, weekStart } from './calendar.js';
 import { appointmentForm } from './form.js';
-import { filterOptions } from './summary.js';
+import { details, filterOptions } from './summary.js';
 
 const labels = {
   scheduled: 'Agendado', confirmed: 'Confirmado', completed: 'Concluído',
@@ -69,15 +69,16 @@ export async function mount(root, data) {
       list.replaceChildren(calendar(day, rows, (selected) => {
         selectDay(selected);
         load();
-      }, () => null, labels));
+      }, (appointment) => button('Consultar', () => details(appointment), 'student-consult-button'), labels));
       return;
     }
     list.replaceChildren(rows.length
-      ? table(['Data / horário', 'Aluno', 'Profissional', 'Atendimento', 'Consulta', 'Presença'],
+      ? table(['Data / horário', 'Aluno', 'Profissional', 'Atendimento', 'Consulta', 'Presença', 'Ações'],
         rows.map((a) => [
           el('div', {}, dateLabel(a.starts_at), el('br'), timeLabel(a.starts_at) + ' – ' + timeLabel(a.ends_at)),
           a.assignment.student.full_name, a.assignment.professional.full_name, a.assignment.service.name,
           labels[a.status] || a.status, labels[a.attendance?.status] || 'Pendente',
+          button('Consultar', () => details(a), 'student-consult-button'),
         ]))
       : status('Nenhum atendimento no período ou nos filtros selecionados.'));
   }

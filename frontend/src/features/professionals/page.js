@@ -2,6 +2,7 @@ import {
   el, button, dialog, field, group, formSubmit, value, table, toolbar, searchBox, status,
 } from '../../shared/ui.js';
 import { normalizeSearch } from '../../shared/validation.js';
+import { showHistory } from '../agenda/summary.js';
 
 export async function mount(root, data) {
   root.className = 'team-view';
@@ -15,8 +16,9 @@ export async function mount(root, data) {
       normalizeSearch(p.full_name + ' ' + p.specialty).includes(normalizeSearch(query)),
     );
     list.replaceChildren(rows.length
-      ? table(['Profissional', 'Especialidade', 'Situação'], rows.map((p) => [
+      ? table(['Profissional', 'Especialidade', 'Situação', 'Ações'], rows.map((p) => [
         p.full_name, p.specialty, p.is_active ? 'Ativo' : 'Inativo',
+        button('Ver perfil', () => showHistory(data, 'professional', p), 'student-consult-button'),
       ]))
       : status('Nenhum profissional encontrado.'));
   }

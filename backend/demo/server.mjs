@@ -13,6 +13,7 @@ import {
   listServices,
   listStudents,
   read,
+  saveService,
 } from './data.mjs';
 
 const host = '127.0.0.1';
@@ -110,7 +111,9 @@ api.use(async (req, res, next) => {
 });
 
 api.get('/auth/session', (req, res) => res.json(res.locals.profile));
-api.get('/servicos', async (req, res) => res.json(await listServices()));
+api.get('/servicos', async (req, res) => res.json(await listServices(req.query.catalogo === '1')));
+api.post('/servicos', async (req, res) => res.status(201).json(await saveService(null, req.body ?? {})));
+api.post('/servicos/:id', async (req, res) => res.json(await saveService(req.params.id, req.body ?? {})));
 api.get('/equipe', async (req, res) => res.json(await listProfessionals()));
 api.get('/alunos', async (req, res) => res.json(await listStudents()));
 api.get('/atendimentos', async (req, res) => res.json(await listAppointments(req.query)));

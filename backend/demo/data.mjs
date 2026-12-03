@@ -42,20 +42,46 @@ function phone(value, optional = false) {
   return field(value, 'telefone fictício', { optional, pattern: /^0{10,11}$/ });
 }
 
-export async function read(query) {
+export async function read(query, duplicate = 'Já existe um cadastro com esse e-mail ou documento fictício.') {
   const { data, error } = await query;
   if (!error) return data;
   if (['PT400', 'PT403', 'PT409'].includes(error.code)) {
     throw new HttpError(Number(error.code.slice(2)), error.message);
   }
-  if (error.code === '23505') throw new HttpError(409, 'Já existe um cadastro com esse e-mail ou documento fictício.');
+  if (error.code === '23505') throw new HttpError(409, duplicate);
   throw new HttpError(503, 'O Supabase não conseguiu concluir a operação. Tente novamente.');
 }
 
-export function listServices() {
-  return read(database.from('service_types')
-    .select('id,name,default_amount,default_duration_minutes')
-    .eq('pi_demo', true).eq('is_active', true).order('name'));
+const serviceSuffix = ' · Demo PI';
+const serviceFields = 'id,name,default_amount,default_duration_minutes,is_active';
+
+function displayService(service) {
+  const { name } = service;
+  return { ...service, name: name.endsWith(serviceSuffix) ? name.slice(0, -serviceSuffix.length) : name };
+}
+
+export async function listServices(includeInactive = false) {
+  const query = database.from('service_types').select(serviceFields).eq('pi_demo', true).order('name');
+  if (!includeInactive) query.eq('is_active', true);
+  return (await read(query)).map(displayService);
+}
+
+export async function saveService(id, body) {
+  const { default_duration_minutes, default_amount, is_active } = body;
+  if (!Number.isInteger(default_duration_minutes) || default_duration_minutes < 15 ||
+      default_duration_minutes > 480 || !Number.isFinite(default_amount) ||
+      default_amount < 0 || default_amount > 9999999999.99 || typeof is_active !== 'boolean') {
+    throw new HttpError(400, 'Confira a duração, o valor e a situação do tipo de atendimento.');
+  }
+  const name = field(body.name, 'nome do atendimento', { min: 2 });
+  const values = { name: name + serviceSuffix, default_duration_minutes, default_amount, is_active };
+  const services = database.from('service_types');
+  const query = id
+    ? services.update(values).eq('id', field(id, 'tipo de atendimento', { pattern: uuid })).eq('pi_demo', true)
+    : services.insert({ ...values, pi_demo: true });
+  const result = await read(query.select(serviceFields).maybeSingle(), 'Já existe um tipo de atendimento com esse nome.');
+  if (!result) throw new HttpError(404, 'Tipo de atendimento da demonstração não encontrado.');
+  return displayService(result);
 }
 
 export function listProfessionals() {
@@ -69,15 +95,9 @@ export function listStudents() {
     .select('id,full_name,birth_date,care_started_at').eq('pi_demo', true).order('full_name'));
 }
 
-export async function listAppointments(query) {
-  const from = date(query.from, 'início do período');
-  const to = date(query.to, 'fim do período');
-  if (from > to || Date.parse(to) - Date.parse(from) > 31 * 86400000) {
-    throw new HttpError(400, 'Escolha um período de até 32 dias.');
-  }
-  const next = new Date(Date.parse(to + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
-  const rows = await read(database.from('appointments')
-    .select(`id,starts_at,ends_at,status,attendance(status),
+export async function listAppointments({ from, to, student, professional }) {
+  const query = database.from('appointments')
+    .select(`id,starts_at,ends_at,status,charged_amount,reminder_recipient,attendance(status),
       assignment:student_service_assignments!inner(
         student:students!inner(id,full_name,pi_demo),
         qualification:professional_service_types!inner(
@@ -87,12 +107,25 @@ export async function listAppointments(query) {
       )`)
     .eq('assignment.student.pi_demo', true)
     .eq('assignment.qualification.professional.pi_demo', true)
-    .eq('assignment.qualification.service.pi_demo', true)
-    .gte('starts_at', from + 'T00:00:00-03:00')
-    .lt('starts_at', next + 'T00:00:00-03:00').order('starts_at'));
-  return rows.map(({ assignment, ...row }) => ({
+    .eq('assignment.qualification.service.pi_demo', true);
+  if (student || professional) {
+    if (student) query.eq('assignment.student.id', field(student, 'aluno', { pattern: uuid }));
+    if (professional) query.eq('assignment.qualification.professional.id', field(professional, 'profissional', { pattern: uuid }));
+    query.order('starts_at', { ascending: false }).limit(50);
+  } else {
+    const first = date(from, 'início do período');
+    const last = date(to, 'fim do período');
+    if (first > last || Date.parse(last) - Date.parse(first) > 31 * 86400000) {
+      throw new HttpError(400, 'Escolha um período de até 32 dias.');
+    }
+    const next = new Date(Date.parse(last + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+    query.gte('starts_at', first + 'T00:00:00-03:00')
+      .lt('starts_at', next + 'T00:00:00-03:00').order('starts_at');
+  }
+  const rows = await read(query);
+  return rows.map(({ assignment: { student, qualification }, ...row }) => ({
     ...row,
-    assignment: { student: assignment.student, ...assignment.qualification },
+    assignment: { student, professional: qualification.professional, service: displayService(qualification.service) },
   }));
 }
 

@@ -11,7 +11,7 @@ import {
   status,
 } from '../../shared/ui.js';
 export async function mount(root, data) {
-  let records = await data.listServices();
+  let records = await data.listServices({ includeInactive: true });
   const list = el('div');
   function render() {
     list.replaceChildren(
@@ -64,9 +64,9 @@ export async function mount(root, data) {
           is_active: value(form, 'is_active') === 'true',
         }),
       async () => {
-        d.close();
-        records = await data.listServices();
+        records = await data.listServices({ includeInactive: true });
         render();
+        d.close();
       },
     );
   }

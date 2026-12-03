@@ -7,6 +7,7 @@ import {
   field,
   inputDateTime,
   localDate,
+  status,
   table,
   timeLabel,
 } from '../../shared/ui.js';
@@ -74,11 +75,11 @@ export function timeRange(row) {
   return timeLabel(row.starts_at) + ' – ' + timeLabel(row.ends_at);
 }
 
-export function history(data, kind, id) {
-  const records = data.listHistory(kind, id);
+async function history(data, kind, id) {
+  const records = await data.listAppointments({ [kind]: id });
   if (!records.length)
     return el('p', { className: 'agenda-period' }, 'Nenhum atendimento registrado.');
-  const isStudent = kind === 'student_id';
+  const isStudent = kind === 'student';
   return table(
     ['Data', 'Horário', isStudent ? 'Profissional' : 'Aluno', 'Área', 'Status'],
     records.map((row) => [
@@ -89,6 +90,21 @@ export function history(data, kind, id) {
       badge(row.status),
     ]),
   );
+}
+
+export async function showHistory(data, kind, record) {
+  const loading = status('Carregando histórico…');
+  const modal = dialog(record.full_name, el('section', { className: 'student-profile-view' },
+    el('p', {}, record.specialty || 'Nascimento em ' + dateLabel(record.birth_date)),
+    el('h3', {}, 'Histórico de atendimentos'),
+    loading,
+  ));
+  try {
+    const content = await history(data, kind, record.id);
+    if (modal.open) loading.replaceWith(content);
+  } catch (error) {
+    if (modal.open) loading.replaceWith(status(error.message, true));
+  }
 }
 
 export function details(row) {
@@ -104,7 +120,7 @@ export function details(row) {
         ['Profissional', professional.full_name],
         ['Área', service.name],
         ['Status', badge(row.status)],
-        ['Presença', labels[row.attendance.status]],
+        ['Presença', labels[row.attendance?.status || 'pending']],
         ['Sessão', row.session_units === 2 ? 'Dupla' : 'Simples'],
         ['Frequência', row.series_id ? 'Semanal' : 'Única'],
       ].map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value))),

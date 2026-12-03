@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $backend = Split-Path -Parent $PSScriptRoot
 Push-Location -LiteralPath $backend
 try {

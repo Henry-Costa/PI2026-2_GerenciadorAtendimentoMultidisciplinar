@@ -26,7 +26,8 @@ export async function request(path, body) {
 export const api = {
   listProfessionals: () => request('/equipe'),
   listStudents: () => request('/alunos'),
-  listServices: () => request('/servicos'),
+  listServices: ({ includeInactive } = {}) => request(includeInactive ? '/servicos?catalogo=1' : '/servicos'),
+  saveService: (id, body) => request('/servicos' + (id ? '/' + encodeURIComponent(id) : ''), body),
   listAppointments: (range) => request('/atendimentos?' + new URLSearchParams(range)),
   createProfessional: (body) => request('/equipe', body),
   createStudent: (body) => request('/alunos', body),

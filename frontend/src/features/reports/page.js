@@ -57,7 +57,7 @@ export async function mount(root, data) {
     feedback.textContent = 'Carregando relatório…';
     exportButton.disabled = true;
     try {
-      const result = await data.listReport(range);
+      const result = await data.listAppointments(range);
       if (current !== revision) return;
       records = result;
       loadedRange = range;
@@ -73,8 +73,8 @@ export async function mount(root, data) {
             'Alunos atendidos',
             new Set(
               records
-                .filter((a) => a.attendance.status === 'present')
-                .map((a) => a.assignment.student_id),
+                .filter((a) => one(a.attendance).status === 'present')
+                .map((a) => a.assignment.student.id),
             ).size,
           ],
           ['Presenças', records.filter((a) => one(a.attendance).status === 'present').length],

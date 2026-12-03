@@ -11,13 +11,14 @@ const observer = 'verificacao@pi-demo.example.com';
 const adminPassword = process.env.PI_DEMO_TEST_ADMIN;
 const observerPassword = process.env.PI_DEMO_TEST_OBSERVER;
 const evidence = process.env.PI_DEMO_TEST_EVIDENCE;
+const expectedProfile = process.env.PI_DEMO_TEST_PROFILE;
 const suffix = randomUUID().slice(0, 8).toUpperCase();
 const professional = 'Funcionário Fictício ' + suffix;
 const student = 'Aluno Fictício ' + suffix;
 const day = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
 }).format(new Date());
-const service = 'Fonoaudiologia · Demo PI';
+const service = 'Psicóloga';
 
 async function login(page, email, password) {
   await page.goto(origin);
@@ -45,7 +46,12 @@ async function visible(locator) {
 }
 
 async function screenshot(page, name) {
-  if (evidence) await page.screenshot({ path: join(evidence, name + '.png'), fullPage: true });
+  if (evidence) await page.screenshot({
+    path: join(evidence, name + '.png'),
+    fullPage: true,
+    mask: [page.locator('#profile-name')],
+    maskColor: '#edf6f7',
+  });
 }
 
 async function appointment(page, hour) {
@@ -107,7 +113,46 @@ async function main() {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.name));
 
+    await login(page, admin, randomUUID());
+    await visible(page.getByRole('alert').filter({ hasText: 'E-mail ou senha inválidos.' }));
     await login(page, admin, adminPassword);
+    await visible(page.getByRole('heading', { name: 'Dashboard', exact: true }));
+    if (expectedProfile) assert.equal(await page.locator('#profile-name').innerText(), expectedProfile);
+    console.log('PASS senha inválida recusada e login correto com nome administrativo conferido');
+
+    for (const [title, section] of [
+      ['Atendimentos', 'Atendimentos registrados'],
+      ['Relatórios', 'Relatório de atendimentos'],
+      ['Comunicações', 'Painel de lembretes'],
+      ['Configurações', 'Preferências desta instalação'],
+    ]) {
+      await page.getByRole('link', { name: title, exact: true }).click();
+      await visible(page.getByRole('heading', { name: section, exact: true }));
+      await page.locator('#page-content[aria-busy=false], #page-content:not([aria-busy])').waitFor();
+      assert.equal(await page.locator('#page-content [role=alert]').count(), 0);
+      if (title === 'Relatórios') {
+        await visible(page.getByText('Valores previstos não representam pagamentos recebidos.'));
+      }
+    }
+    await page.getByRole('link', { name: 'Tipos de atendimento', exact: true }).click();
+    for (const name of ['Psicóloga', 'Psicopedagoga', 'Professora']) {
+      await visible(page.getByRole('cell', { name, exact: true }));
+    }
+    assert.equal(await page.getByRole('cell', { name: /Fonoaudiologia/i }).count(), 0);
+    const type = page.getByRole('row').filter({ has: page.getByRole('cell', { name: service, exact: true }) });
+    await type.getByRole('button', { name: 'Editar' }).click();
+    const catalogResponse = await page.request.get(origin + '/api/servicos');
+    assert.equal(catalogResponse.status(), 200);
+    const serviceIdToSave = (await catalogResponse.json()).find((row) => row.name === service)?.id;
+    assert.ok(serviceIdToSave);
+    await save(page, 'servicos/' + serviceIdToSave, 200);
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await page.reload();
+    await visible(page.getByRole('cell', { name: service, exact: true }));
+    await screenshot(page, '06-tipos-de-atendimento');
+    console.log('PASS navegação restaurada e catálogo consultado e salvo no Supabase');
+
+    await page.getByRole('link', { name: 'Equipe', exact: true }).click();
     await visible(page.getByRole('heading', { name: 'Equipe', exact: true }));
     const cookie = (await context.cookies()).find((entry) => entry.name === 'pi_demo_session');
     assert.ok(cookie?.httpOnly && cookie.sameSite === 'Strict');
@@ -118,7 +163,7 @@ async function main() {
     await form.getByLabel('E-mail fictício').fill('func-' + suffix.toLowerCase() + '@pi-demo.example.com');
     await form.getByLabel('Telefone fictício').fill('00000000000');
     await form.getByLabel('CPF fictício').fill('DEMO-FUNC-' + suffix);
-    await form.getByLabel('Especialidade').fill('Fonoaudiologia');
+    await form.getByLabel('Especialidade').fill(service);
     await form.getByRole('checkbox', { name: service }).check();
     const professionalId = await save(page, 'equipe', 201);
     await visible(page.getByRole('cell', { name: professional, exact: true }));
@@ -144,6 +189,16 @@ async function main() {
     console.log('PASS aluno criado pela interface (201) e localizado após recarregar');
 
     await page.getByRole('link', { name: 'Agenda' }).click();
+    for (const [width, height] of [[1920, 1080], [390, 844], [1920, 1080]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction((expected) => {
+        const panel = document.querySelector('.app-shell').getBoundingClientRect();
+        return window.innerWidth === expected &&
+          Math.abs(panel.width - document.documentElement.clientWidth) <= 1 &&
+          document.documentElement.scrollWidth <= expected;
+      }, width);
+    }
+    console.log('PASS painel acompanha redimensionamento de 1920 px para 390 px e volta');
     await appointment(page, '18:00');
     const serviceId = await form.locator('[name=service_type_id]').inputValue();
     const appointmentId = await save(page, 'atendimentos', 201);
@@ -152,6 +207,9 @@ async function main() {
     await page.reload();
     await visible(card.getByText('até 18:45', { exact: true }));
     assert.ok((await card.innerText()).includes(service + ' · ' + professional));
+    await card.getByRole('button', { name: 'Consultar' }).click();
+    await visible(form.getByRole('heading', { name: 'Consulta do aluno' }));
+    await form.getByRole('button', { name: 'Fechar' }).click();
     await screenshot(page, '03-agenda-recarregada');
     console.log('PASS atendimento criado pela interface (201), com os vínculos e 18:00–18:45 após recarregar');
 

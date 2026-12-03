@@ -41,7 +41,7 @@ if (admin) {
     role: 'user',
     is_active: true,
     pi_demo: true,
-  });
+  }, { onConflict: 'id', ignoreDuplicates: true });
   if (profileError) {
     console.error('A conta Auth foi criada, mas falta o perfil da demonstração. Execute o preparo novamente.');
     process.exit(1);

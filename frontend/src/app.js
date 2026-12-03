@@ -1,19 +1,50 @@
 import { api, request } from './data/api.js';
-import { button, el, status } from './shared/ui.js';
+import { addDays, button, el, localDate, status } from './shared/ui.js';
 import { mount as agenda } from './features/agenda/page.js';
 import { mount as students } from './features/patients/page.js';
 import { mount as professionals } from './features/professionals/page.js';
+import { mount as dashboard } from './features/dashboard/page.js';
+import { mount as services } from './features/services/page.js';
+import { mount as reports } from './features/reports/page.js';
+import { mount as communications } from './features/communications/page.js';
+import { applyAppearance, mount as settings, startPage } from './features/settings/page.js';
+import { upcomingList } from './features/agenda/summary.js';
 
 const routes = {
-  equipe: { title: 'Equipe', icon: '♙', mount: professionals },
+  dashboard: { title: 'Dashboard', icon: '⌂', mount: dashboard },
   alunos: { title: 'Alunos', icon: '♧', mount: students },
+  atendimentos: {
+    title: 'Atendimentos',
+    icon: '☷',
+    async mount(root, data) {
+      const today = localDate();
+      const records = await data.listAppointments({ from: today, to: addDays(today, 6) });
+      root.className = 'appointments-view';
+      root.append(
+        el('header', { className: 'appointments-page-header' },
+          el('h2', {}, 'Atendimentos registrados')),
+        upcomingList(records),
+      );
+    },
+  },
   agenda: { title: 'Agenda', icon: '▦', mount: agenda },
+  equipe: { title: 'Equipe', icon: '♙', mount: professionals },
+  tipos: { title: 'Tipos de atendimento', icon: '◇', mount: services },
+  relatorios: { title: 'Relatórios', icon: '▤', mount: reports },
+  comunicacoes: { title: 'Comunicações', icon: '☏', mount: communications },
+  configuracoes: {
+    title: 'Configurações',
+    icon: '⚙',
+    mount: (root, data) => settings(root, data, Object.entries(routes)),
+  },
 };
 const root = document.querySelector('#page-content');
 const boot = document.querySelector('#boot-message');
 
 try {
   const profile = await request('/auth/session');
+  const data = { ...api, profile: { ...profile, role: 'admin' } };
+  applyAppearance();
   document.querySelector('#profile-name').textContent = profile.full_name;
   document.querySelector('#profile-role').textContent = 'Administrador';
   const menu = document.querySelector('#navigation-list');
@@ -33,7 +64,9 @@ try {
     toggle.setAttribute('aria-label', value ? 'Abrir menu' : 'Recolher menu');
     toggle.textContent = value ? '›' : '‹';
   }
-  collapsed(matchMedia('(max-width:700px)').matches);
+  const mobile = matchMedia('(max-width:700px)');
+  collapsed(mobile.matches);
+  mobile.addEventListener('change', (event) => collapsed(event.matches));
   toggle.addEventListener('click', () => collapsed(!shell.classList.contains('sidebar-collapsed')));
 
   const logout = document.querySelector('#logout');
@@ -53,8 +86,8 @@ try {
 
   let revision = 0;
   async function navigate() {
-    const requested = location.hash.slice(1);
-    const key = Object.hasOwn(routes, requested) ? requested : 'equipe';
+    const requested = location.hash.slice(1) || startPage();
+    const key = Object.hasOwn(routes, requested) ? requested : 'dashboard';
     const page = routes[key];
     const current = ++revision;
     document.querySelectorAll('dialog').forEach((d) => d.close());
@@ -68,7 +101,7 @@ try {
     root.setAttribute('aria-busy', 'true');
     const content = el('section', { className: 'feature-page' });
     try {
-      await page.mount(content, api);
+      await page.mount(content, data);
       if (current === revision) {
         root.replaceChildren(content);
         root.focus();

@@ -3,6 +3,7 @@ import {
   searchBox, status,
 } from '../../shared/ui.js';
 import { normalizeSearch } from '../../shared/validation.js';
+import { showHistory } from '../agenda/summary.js';
 
 export async function mount(root, data) {
   root.className = 'students-view';
@@ -16,8 +17,9 @@ export async function mount(root, data) {
       normalizeSearch(student.full_name).includes(normalizeSearch(query)),
     );
     list.replaceChildren(rows.length
-      ? table(['Aluno', 'Nascimento', 'Início dos atendimentos'], rows.map((student) => [
+      ? table(['Aluno', 'Nascimento', 'Início dos atendimentos', 'Ações'], rows.map((student) => [
         student.full_name, dateLabel(student.birth_date), dateLabel(student.care_started_at),
+        button('Ver perfil', () => showHistory(data, 'student', student), 'student-consult-button'),
       ]))
       : status('Nenhum aluno encontrado.'));
   }

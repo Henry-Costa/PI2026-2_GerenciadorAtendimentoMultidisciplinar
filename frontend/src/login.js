@@ -12,7 +12,7 @@ form.addEventListener('submit', async (event) => {
       email: form.elements.email.value,
       password: form.elements.password.value,
     });
-    location.replace('painel.html#equipe');
+    location.replace('painel.html');
   } catch (error) {
     feedback.textContent = error.message;
     feedback.hidden = false;

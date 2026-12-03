@@ -9,12 +9,17 @@ try {
   let password = '';
   process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) password += chunk;
-  if (!password.trim()) throw new Error('Cofre local indisponível.');
-  browser = await chromium.launch({ channel: 'msedge', headless: false });
-  const context = await browser.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' });
+  password = password.replace(/\r?\n$/, '');
+  if (!password) throw new Error('Cofre local indisponível.');
+  browser = await chromium.launch({ channel: 'msedge', headless: false, args: ['--start-maximized'] });
+  const context = await browser.newContext({
+    viewport: null,
+    locale: 'pt-BR',
+    timezoneId: 'America/Sao_Paulo',
+  });
   const login = await context.request.post(origin + '/api/auth/login', {
     headers: { Origin: origin },
-    data: { email, password: password.trim() },
+    data: { email, password },
   });
   password = '';
   if (!login.ok()) {
