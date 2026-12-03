@@ -5,12 +5,14 @@ const { join } = require('node:path');
 const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
 const { verifyPayments } = require('./payments.cjs');
+const { verifyReadonlyAgenda } = require('./readonly-agenda.cjs');
 
 const origin = 'http://127.0.0.1:' + (process.env.PORT || 4173);
 const admin = 'admin@pi-demo.example.com';
 const observer = 'verificacao@pi-demo.example.com';
 const adminPassword = process.env.PI_DEMO_TEST_ADMIN;
 const observerPassword = process.env.PI_DEMO_TEST_OBSERVER;
+const professionalPassword = process.env.PI_DEMO_TEST_PROFESSIONAL;
 const evidence = process.env.PI_DEMO_TEST_EVIDENCE;
 const expectedProfile = process.env.PI_DEMO_TEST_PROFILE;
 const suffix = randomUUID().slice(0, 8).toUpperCase();
@@ -78,7 +80,7 @@ async function verifyUnauthorized(browser) {
     await page.goto(origin + '/painel.html?perfil=admin#equipe');
     await page.waitForURL('**/index.html');
     await login(page, observer, observerPassword);
-    await visible(page.getByRole('alert').filter({ hasText: 'Conta sem permissão administrativa para a demonstração.' }));
+    await visible(page.getByRole('alert').filter({ hasText: 'Conta sem acesso à demonstração.' }));
 
     const client = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
@@ -127,6 +129,10 @@ async function main() {
   }
   try {
     await verifyUnauthorized(browser);
+    if (process.env.PI_DEMO_TEST_READONLY === '1') {
+      await verifyReadonlyAgenda(browser, { origin, day, admin, adminPassword, professionalPassword, login, screenshot });
+      return;
+    }
     const context = await browser.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' });
     page = await context.newPage();
     page.setDefaultTimeout(20000);
@@ -302,7 +308,7 @@ async function main() {
 
 main().catch((error) => {
   let message = error.message;
-  for (const password of [adminPassword, observerPassword]) {
+  for (const password of [adminPassword, observerPassword, professionalPassword]) {
     if (password) message = message.replaceAll(password, '[credencial]');
   }
   console.error(message);

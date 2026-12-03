@@ -20,13 +20,23 @@ No Windows da apresentação, execute em outro PowerShell para abrir o painel co
 & 'D:\zDuzzyDev\PI-4sem\PI2026-2_GerenciadorAtendimentoMultidisciplinar\backend\demo\abrir-painel.ps1'
 ```
 
-O painel usa uma sessão local de até uma hora. A autenticação é feita pelo Supabase Auth, e o backend verifica a permissão administrativa em cada operação. A sessão local é reiniciada ao parar o servidor. Os registros dos três fluxos continuam no Supabase.
+O painel usa uma sessão local de até uma hora. A autenticação é feita pelo Supabase Auth, e o backend verifica o perfil e as permissões de cada operação. A sessão local é reiniciada ao parar o servidor. Os registros dos três fluxos continuam no Supabase.
+
+### Perfil profissional de leitura
+
+A conta fictícia de Camila Prado (`func-f1780bfe@pi-demo.example.com`) está vinculada ao cadastro profissional existente. O menu exibe **Minha agenda**, com horários, nomes dos alunos e serviços dos atendimentos dela. O backend filtra os dados pelo identificador da sessão e exige perfil administrativo para alterações, cadastros e relatórios.
+
+```powershell
+& 'D:\zDuzzyDev\PI-4sem\PI2026-2_GerenciadorAtendimentoMultidisciplinar\backend\demo\abrir-painel.ps1' -Perfil Profissional
+```
 
 Para escolher uma senha e usar o login manual em qualquer navegador no mesmo computador, execute o comando abaixo. A senha é digitada sem aparecer no terminal, atualizada no Supabase Auth e salva no cofre local do atalho.
 
 ```powershell
 & 'D:\zDuzzyDev\PI-4sem\PI2026-2_GerenciadorAtendimentoMultidisciplinar\backend\demo\definir-senha.ps1'
 ```
+
+Use `-Perfil Profissional` no comando de senha para escolher a credencial de Camila.
 
 ## Apresentação
 
@@ -70,6 +80,8 @@ A [migração de repasses](backend/supabase/migrations/20261203203736_pi_demo_cl
 
 A [migração de percentuais e preços de Indaiatuba](backend/supabase/migrations/20261203205436_pi_demo_percentage_payout.sql) passou a calcular o repasse pelo percentual configurado no perfil e preservou os valores dos atendimentos anteriores.
 
+A [migração da agenda de leitura](backend/supabase/migrations/20261203210200_pi_demo_readonly_professional.sql) restringe a conta profissional à agenda servida pelo backend e aplica a restrição também na API direta do Supabase.
+
 A migração insere o catálogo fictício e cria operações transacionais disponíveis somente para a API. O administrador da demonstração é identificado por metadados administrados pelo Supabase Auth. Ele opera no escopo fictício e possui o papel comum no esquema principal. O cadastro do funcionário cria uma identidade Auth bloqueada e registra perfil e serviços em uma única transação. Uma nova tentativa com o mesmo e-mail fictício recupera a identidade se uma interrupção ocorrer entre essas etapas.
 
 Com o servidor aberto, execute o teste no Edge usando as credenciais protegidas da apresentação.
@@ -81,5 +93,7 @@ Com o servidor aberto, execute o teste no Edge usando as credenciais protegidas 
 O teste grava novos exemplos fictícios e cobre login, cadastro, agendamento, recarga, acesso sem privilégio e conflitos. Para os testes unitários existentes, rode `node --test frontend/tests/agenda.test.mjs` na raiz do projeto.
 
 Use `-SomenteRepasses` no mesmo script para verificar a presença, os totais por profissional, a exportação CSV e a preservação do repasse de agendamentos anteriores.
+
+Use `-SomenteAgendaComum` para comparar a agenda da profissional com a do administrador e verificar as restrições de acesso pelo navegador e pelo Supabase.
 
 Consulte [frontend/README.md](frontend/README.md) para a estrutura da interface e [backend/docs/modelagem-banco.md](backend/docs/modelagem-banco.md) para os relacionamentos do banco.

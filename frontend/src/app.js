@@ -48,12 +48,19 @@ function scrollToTop() {
 
 try {
   const profile = await request('/auth/session');
-  const data = { ...api, profile: { ...profile, role: 'admin' } };
+  const admin = profile.role === 'admin';
+  const allowedRoutes = admin ? routes : { agenda: routes.agenda };
+  const initialRoute = admin ? startPage() : 'agenda';
+  const data = { ...api, profile };
   applyAppearance();
   document.querySelector('#profile-name').textContent = profile.full_name;
-  document.querySelector('#profile-role').textContent = 'Administrador';
+  document.querySelector('#profile-role').textContent = admin ? 'Administrador' : 'Profissional';
+  if (!admin) {
+    document.querySelector('#demo-description').textContent = 'Consulte os atendimentos vinculados ao seu perfil.';
+    document.querySelector('.sidebar-brand').href = '#agenda';
+  }
   const menu = document.querySelector('#navigation-list');
-  for (const [key, page] of Object.entries(routes)) {
+  for (const [key, page] of Object.entries(allowedRoutes)) {
     menu.append(el('li', {}, el('a', {
       href: '#' + key, className: 'navigation-link', title: page.title,
     },
@@ -99,9 +106,9 @@ try {
 
   let revision = 0;
   async function navigate() {
-    const requested = location.hash.slice(1) || startPage();
-    const key = Object.hasOwn(routes, requested) ? requested : 'dashboard';
-    const page = routes[key];
+    const requested = location.hash.slice(1) || initialRoute;
+    const key = Object.hasOwn(allowedRoutes, requested) ? requested : admin ? 'dashboard' : 'agenda';
+    const page = allowedRoutes[key];
     const current = ++revision;
     document.querySelectorAll('dialog').forEach((d) => d.close());
     if (location.hash !== '#' + key) history.replaceState(null, '', '#' + key);

@@ -104,9 +104,15 @@ export function listStudents() {
     .select('id,full_name,birth_date,care_started_at').eq('pi_demo', true).order('full_name'));
 }
 
-export async function listAppointments({ from, to, student, professional }) {
+export function listOwnAppointments(profileId, { from, to }) {
+  const ownProfessionalId = field(profileId, 'profissional da sessão', { pattern: uuid });
+  return listAppointments({ from, to }, { ownProfessionalId });
+}
+
+export async function listAppointments({ from, to, student, professional }, { ownProfessionalId } = {}) {
+  const financial = ownProfessionalId ? '' : ',charged_amount,professional_payout,professional_payout_percent,reminder_recipient';
   const query = database.from('appointments')
-    .select(`id,starts_at,ends_at,status,charged_amount,professional_payout,professional_payout_percent,reminder_recipient,attendance(status),
+    .select(`id,starts_at,ends_at,status${financial},attendance(status),
       assignment:student_service_assignments!inner(
         student:students!inner(id,full_name,pi_demo),
         qualification:professional_service_types!inner(
@@ -117,6 +123,7 @@ export async function listAppointments({ from, to, student, professional }) {
     .eq('assignment.student.pi_demo', true)
     .eq('assignment.qualification.professional.pi_demo', true)
     .eq('assignment.qualification.service.pi_demo', true);
+  if (ownProfessionalId) query.eq('assignment.qualification.professional.id', ownProfessionalId);
   let rows;
   if (student || professional) {
     if (student) query.eq('assignment.student.id', field(student, 'aluno', { pattern: uuid }));

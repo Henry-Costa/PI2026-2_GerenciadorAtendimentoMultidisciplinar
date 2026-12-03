@@ -9,6 +9,7 @@ import {
   email,
   HttpError,
   listAppointments,
+  listOwnAppointments,
   listProfessionals,
   listServices,
   listStudents,
@@ -63,14 +64,15 @@ function authError(error, fallbackStatus, fallback) {
   return new HttpError(503, 'O Supabase Auth está temporariamente indisponível. Tente novamente.');
 }
 
-async function adminProfile(user) {
-  if (user?.app_metadata?.pi_demo_admin !== true) {
-    throw new HttpError(403, 'Conta sem permissão administrativa para a demonstração.');
-  }
+async function demoProfile(user) {
+  const metadata = user?.app_metadata;
+  const admin = metadata?.pi_demo_admin === true;
+  const professional = metadata?.pi_demo_agenda === true && metadata.pi_demo_professional === true;
+  if (!admin && !professional) throw new HttpError(403, 'Conta sem acesso à demonstração.');
   const profile = await read(database.from('profiles')
     .select('id,full_name').eq('id', user.id).eq('pi_demo', true).eq('is_active', true).maybeSingle());
   if (!profile) throw new HttpError(403, 'Conta da demonstração inativa ou sem cadastro.');
-  return profile;
+  return { ...profile, role: admin ? 'admin' : 'user' };
 }
 
 api.post('/auth/login', async (req, res) => {
@@ -81,7 +83,7 @@ api.post('/auth/login', async (req, res) => {
   }
   const { data, error } = await authClient().signInWithPassword({ email: address, password });
   if (error || !data.session) throw authError(error, 401, 'E-mail ou senha inválidos.');
-  const profile = await adminProfile(data.user);
+  const profile = await demoProfile(data.user);
   const now = Date.now();
   const maxAge = Math.min(3600000, data.session.expires_at * 1000 - now);
   if (!(maxAge > 0)) throw new HttpError(401, 'A sessão expirou. Entre novamente.');
@@ -108,17 +110,29 @@ api.use(async (req, res, next) => {
   }
   const { data, error } = await authClient().getUser(session.accessToken);
   if (error || !data.user) throw authError(error, 401, 'Sua sessão expirou. Entre novamente.');
-  res.locals.profile = await adminProfile(data.user);
+  res.locals.profile = await demoProfile(data.user);
   next();
 });
 
 api.get('/auth/session', (req, res) => res.json(res.locals.profile));
+api.get('/atendimentos', async (req, res) => {
+  const profile = res.locals.profile;
+  const appointments = profile.role === 'user'
+    ? await listOwnAppointments(profile.id, req.query)
+    : await listAppointments(req.query);
+  res.json(appointments);
+});
+api.use((req, res, next) => {
+  if (res.locals.profile.role !== 'admin') {
+    return next(new HttpError(403, 'Esta operação exige acesso administrativo.'));
+  }
+  next();
+});
 api.get('/servicos', async (req, res) => res.json(await listServices(req.query.catalogo === '1')));
 api.post('/servicos', async (req, res) => res.status(201).json(await saveService(null, req.body ?? {})));
 api.post('/servicos/:id', async (req, res) => res.json(await saveService(req.params.id, req.body ?? {})));
 api.get('/equipe', async (req, res) => res.json(await listProfessionals(req.query.inativos === '1')));
 api.get('/alunos', async (req, res) => res.json(await listStudents()));
-api.get('/atendimentos', async (req, res) => res.json(await listAppointments(req.query)));
 api.post('/equipe', async (req, res) => res.status(201).json({ id: await createProfessional(req.body ?? {}) }));
 api.post('/equipe/:id/repasses', async (req, res) => {
   await updatePayouts(req.params.id, req.body ?? {});

@@ -110,7 +110,7 @@ export async function showHistory(data, kind, record) {
   }
 }
 
-export function details(row, { saveAttendance, onAttendanceSaved } = {}) {
+export function details(row, { showFinancial = true, saveAttendance, onAttendanceSaved } = {}) {
   const { student, professional, service } = row.assignment;
   const body = el('div', {}, el('dl', { className: 'student-details' }, ...[
     ['Aluno', student.full_name],
@@ -119,10 +119,12 @@ export function details(row, { saveAttendance, onAttendanceSaved } = {}) {
     ['Área', service.name],
     ['Status', badge(row.status)],
     ['Presença', labels[row.attendance?.status || 'pending']],
-    ['Valor do atendimento', money(row.charged_amount)],
-    ['Repasse', row.professional_payout == null ? 'A definir' :
-      [row.professional_payout_percent == null ? null : percent(row.professional_payout_percent),
-        money(row.professional_payout)].filter(Boolean).join(' · ')],
+    ...(showFinancial ? [
+      ['Valor do atendimento', money(row.charged_amount)],
+      ['Repasse', row.professional_payout == null ? 'A definir' :
+        [row.professional_payout_percent == null ? null : percent(row.professional_payout_percent),
+          money(row.professional_payout)].filter(Boolean).join(' · ')],
+    ] : []),
     ['Sessão', row.session_units === 2 ? 'Dupla' : 'Simples'],
     ['Frequência', row.series_id ? 'Semanal' : 'Única'],
   ].map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))));

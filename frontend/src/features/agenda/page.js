@@ -12,7 +12,10 @@ const labels = {
 };
 
 export async function mount(root, data) {
-  const [professionals, services] = await Promise.all([data.listProfessionals(), data.listServices()]);
+  const admin = data.profile.role === 'admin';
+  const [professionals, services] = admin
+    ? await Promise.all([data.listProfessionals(), data.listServices()])
+    : [[], []];
   const filters = el('form', { className: 'agenda-filters' });
   const list = el('div');
   const feedback = status('');
@@ -36,12 +39,12 @@ export async function mount(root, data) {
       })),
     ],
   });
-  const professional = field(filters, 'professional', 'Profissional', {
+  const professional = admin ? field(filters, 'professional', 'Profissional', {
     required: false, options: filterOptions(professionals.map((row) => row.full_name)),
-  });
-  const area = field(filters, 'area', 'Atendimento', {
+  }) : null;
+  const area = admin ? field(filters, 'area', 'Atendimento', {
     required: false, options: filterOptions(services.map((row) => row.name), 'Todos'),
-  });
+  }) : null;
   const submit = el('button', { type: 'submit', className: 'secondary-button' }, 'Atualizar');
   filters.append(submit);
   const views = [['calendar', 'Calendário'], ['list', 'Lista por período']];
@@ -59,7 +62,8 @@ export async function mount(root, data) {
 
   function consultationButton(appointment) {
     return button('Consultar', () => details(appointment, {
-      saveAttendance: data.recordAttendance,
+      showFinancial: admin,
+      saveAttendance: admin ? data.recordAttendance : undefined,
       onAttendanceSaved: async () => {
         saved.textContent = 'Presença atualizada.';
         await load();
@@ -71,8 +75,8 @@ export async function mount(root, data) {
     const rows = records.filter((a) => {
       const { student, professional: employee, service } = a.assignment;
       return (!state.value || a.status === state.value) &&
-        (!professional.value || employee.full_name === professional.value) &&
-        (!area.value || service.name === area.value) &&
+        (!professional?.value || employee.full_name === professional.value) &&
+        (!area?.value || service.name === area.value) &&
         normalizeSearch([student.full_name, employee.full_name, service.name].join(' ')).includes(normalizeSearch(search));
     });
     if (mode === 'calendar') {
@@ -83,10 +87,12 @@ export async function mount(root, data) {
       return;
     }
     list.replaceChildren(rows.length
-      ? table(['Data / horário', 'Aluno', 'Profissional', 'Atendimento', 'Consulta', 'Presença', 'Ações'],
+      ? table(['Data / horário', 'Aluno', ...(admin ? ['Profissional'] : []), 'Atendimento', 'Consulta', 'Presença', 'Ações'],
         rows.map((a) => [
           el('div', {}, dateLabel(a.starts_at), el('br'), timeLabel(a.starts_at) + ' – ' + timeLabel(a.ends_at)),
-          a.assignment.student.full_name, a.assignment.professional.full_name, a.assignment.service.name,
+          a.assignment.student.full_name,
+          ...(admin ? [a.assignment.professional.full_name] : []),
+          a.assignment.service.name,
           labels[a.status] || a.status, labels[a.attendance?.status] || 'Pendente',
           consultationButton(a),
         ]))
@@ -132,10 +138,11 @@ export async function mount(root, data) {
     event.preventDefault();
     load();
   });
-  for (const control of [state, professional, area]) control.addEventListener('change', render);
+  for (const control of [state, professional, area]) control?.addEventListener('change', render);
   root.append(
-    toolbar('Agenda semanal', 'Agende um atendimento e confira o horário na agenda.',
-      button('Novo agendamento', () => appointmentForm(data, mode === 'calendar' ? day : from.value, async (selected) => {
+    toolbar(admin ? 'Agenda semanal' : 'Minha agenda',
+      admin ? 'Agende um atendimento e confira o horário na agenda.' : 'Confira seus atendimentos por data e horário.',
+      admin ? button('Novo agendamento', () => appointmentForm(data, mode === 'calendar' ? day : from.value, async (selected) => {
         selectDay(selected);
         if (mode === 'list' && (day < from.value || day > to.value)) {
           from.value = day;
@@ -143,7 +150,7 @@ export async function mount(root, data) {
         }
         saved.textContent = 'Atendimento agendado.';
         await load();
-      }), 'new-student-button')),
+      }), 'new-student-button') : null),
     el('div', { className: 'agenda-views', role: 'group', 'aria-label': 'Visualização da agenda' }, modeButtons),
     el('div', { className: 'calendar-filters' }, filters, searchBox((value) => {
       search = value;
