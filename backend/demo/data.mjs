@@ -39,10 +39,10 @@ function demoDocument(value, label) {
 }
 
 function phone(value, optional = false) {
-  return field(value, 'telefone fictício', { optional, pattern: /^0{10,11}$/ });
+  return field(value, 'telefone', { optional, pattern: /^0{10,11}$/ });
 }
 
-export async function read(query, duplicate = 'Já existe um cadastro com esse e-mail ou documento fictício.') {
+export async function read(query, duplicate = 'Já existe um cadastro com esse e-mail ou documento.') {
   const { data, error } = await query;
   if (!error) return data;
   if (['PT400', 'PT403', 'PT404', 'PT409'].includes(error.code)) {
@@ -197,7 +197,7 @@ export async function createProfessional(body) {
     p_name: field(body.full_name, 'nome completo', { min: 3 }),
     p_email: address,
     p_phone: phone(body.phone),
-    p_cpf: demoDocument(body.cpf, 'CPF fictício'),
+    p_cpf: demoDocument(body.cpf, 'CPF'),
     p_specialty: field(body.specialty, 'especialidade'),
     ...professionalRates(body),
   };
@@ -221,8 +221,8 @@ export function createStudent(body) {
     p_name: field(body.full_name, 'nome completo', { min: 3 }),
     p_birth: date(body.birth_date, 'nascimento'),
     p_care_start: date(body.care_started_at, 'início dos atendimentos'),
-    p_cpf: demoDocument(body.cpf, 'CPF fictício'),
-    p_rg: demoDocument(body.rg, 'RG fictício'),
+    p_cpf: demoDocument(body.cpf, 'CPF'),
+    p_rg: demoDocument(body.rg, 'RG'),
     p_email: email(body.email, true),
     p_phone: phone(body.phone, true),
   }));

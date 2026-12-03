@@ -185,14 +185,6 @@ select:focus-visible {
   width: 18px;
   min-height: 18px;
 }
-.class-rate {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-}
-.feature-form .class-rate-choice,
 .team-filters,
 .team-filters > label:last-child {
   display: flex;
@@ -202,6 +194,9 @@ select:focus-visible {
 }
 .team-filters {
   flex-wrap: wrap;
+}
+.professional-steps .feedback:empty {
+  display: none;
 }
 .report-payouts {
   margin-block: 24px;

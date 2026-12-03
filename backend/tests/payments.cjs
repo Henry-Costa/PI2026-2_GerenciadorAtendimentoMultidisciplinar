@@ -45,7 +45,8 @@ async function verifyPayments(page, { origin, appointment, save, screenshot }) {
   const exampleRow = page.getByRole('row').filter({ hasText: example.professional.full_name });
   await exampleRow.getByRole('button', { name: 'Editar perfil' }).click();
   const profile = page.getByRole('dialog');
-  await profile.getByRole('button', { name: '70% para o profissional' }).waitFor();
+  await profile.getByLabel('Percentual de ' + example.link.service.name + ' (%)').waitFor();
+  assert.equal(await profile.getByRole('button', { name: /50\/50|70\/30/ }).count(), 0);
   await screenshot(page, '03-percentual-no-perfil');
   await profile.getByRole('button', { name: 'Fechar' }).click();
   const invalidRate = await page.request.post(origin + '/api/equipe/' + example.professional.id + '/repasses', {
@@ -145,12 +146,7 @@ async function verifyPayments(page, { origin, appointment, save, screenshot }) {
       await page.getByRole('row').filter({ hasText: professional.full_name })
         .getByRole('button', { name: 'Editar perfil' }).click();
       const rate = page.getByLabel('Percentual de ' + link.service.name + ' (%)');
-      if ([50, 70].includes(amount)) {
-        await page.getByRole('button', { name: amount + '% para o profissional' }).click();
-        assert.equal(await rate.inputValue(), String(amount));
-      } else {
-        await rate.fill(String(amount));
-      }
+      await rate.fill(String(amount));
       await save(page, 'equipe/' + professional.id + '/repasses', 204);
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
     };
@@ -165,7 +161,7 @@ async function verifyPayments(page, { origin, appointment, save, screenshot }) {
     } finally {
       await setRate(originalRate);
     }
-    console.log('PASS perfil com opções 70/30 e 50/50 preserva os percentuais e valores já agendados');
+    console.log('PASS percentual digitado no perfil preserva os percentuais e valores já agendados');
   } finally {
     for (const id of recorded) {
       const result = await page.request.post(origin + '/api/atendimentos/' + id + '/presenca', {

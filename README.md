@@ -40,7 +40,7 @@ Use `-Perfil Profissional` no comando de senha para escolher a credencial de Cam
 
 ## Apresentação
 
-1. Em **Equipe**, clique em **Novo funcionário**. Use um nome fictício como **Lorena Vidal**, e-mail como `banca.func01@pi-demo.example.com`, telefone `00000000000`, CPF `DEMO-BANCA-FUNC01` e especialidade. Marque o tipo de atendimento, informe o percentual do profissional e mantenha o funcionário ativo.
+1. Em **Equipe**, clique em **Novo funcionário**. Use um nome de demonstração como **Lorena Vidal**, e-mail como `banca.func01@pi-demo.example.com`, telefone `00000000000` e CPF `DEMO-BANCA-FUNC01`. Selecione a especialidade, clique em **Continuar**, digite o percentual de repasse e salve.
 2. Em **Alunos**, clique em **Novo aluno**. Use um nome fictício como **Nina Santana**, uma data de nascimento fictícia e documentos como `DEMO-BANCA-ALUNO01` e `DEMO-BANCA-RG01`. Informe também o início dos atendimentos.
 3. Em **Agenda**, clique em **Novo agendamento**. Selecione o aluno, o funcionário, o serviço e o horário de Brasília. Salve e recarregue a página. O atendimento reaparece no dia selecionado.
 
@@ -54,7 +54,7 @@ Para repetir o roteiro, escolha identificadores fictícios exclusivos. Agendamen
 | Psicopedagogia | 60 min | R$ 140,00 | 70% · R$ 98,00 | 30% · R$ 42,00 |
 | Reforço escolar | 60 min | R$ 60,00 | 50% · R$ 30,00 | 50% · R$ 30,00 |
 
-Os preços são sugestões editáveis para a demonstração. Edite o preço em **Tipos de atendimento** e a proporção em **Equipe → Editar perfil**. Use as opções **50/50**, **70/30** ou informe outro percentual. O primeiro número é a parte do profissional. Os novos agendamentos registram o preço, o percentual e o repasse em reais. Os valores históricos são preservados.
+Os preços são sugestões editáveis para a demonstração. Edite o preço em **Tipos de atendimento** e digite o percentual do profissional em **Equipe → Editar perfil**. Os novos agendamentos registram o preço, o percentual e o repasse em reais. Os valores históricos são preservados.
 
 1. Em **Agenda → Consultar**, registre **Presente** a partir do início da aula.
 2. Em **Relatórios**, selecione o período e clique em **Gerar relatório**.

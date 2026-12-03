@@ -5,49 +5,34 @@ import {
 import { normalizeSearch } from '../../shared/validation.js';
 import { showHistory } from '../agenda/summary.js';
 
-function rateFields(form, services, existing) {
-  const groupElement = group(form, 'Atendimentos e repasses');
-  return services.map(({ service, payout_percent }) => {
-    const row = el('div', { className: 'class-rate' });
-    const selected = existing ? null : el('input', {
-      type: 'checkbox', name: 'service_type_ids', value: service.id,
-    });
-    row.append(selected ? el('label', { className: 'class-rate-choice' }, selected, service.name)
-      : el('strong', {}, service.name));
-    row.append(el('small', {}, 'Valor do atendimento · ' + money(service.default_amount)));
-    const rate = field(row, 'payout-' + service.id, 'Percentual de ' + service.name + ' (%)', {
-      type: 'number', min: 0, max: 100, step: '0.01',
-      value: payout_percent, required: existing, disabled: !existing,
-    });
-    const preview = status('');
-    const presets = [50, 70].map((value) => {
-      const choice = button(value + '/' + (100 - value), () => {
-        rate.value = value;
-        updatePreview();
-      });
-      choice.setAttribute('aria-label', value + '% para o profissional');
-      return choice;
-    });
-    function updatePreview() {
-      const enabled = !selected || selected.checked;
-      const percentage = rate.valueAsNumber;
-      rate.disabled = !enabled;
-      rate.required = enabled;
-      presets.forEach((choice) => { choice.disabled = !enabled; });
-      if (!enabled || !Number.isFinite(percentage) || !rate.validity.valid) {
-        preview.textContent = '';
-        return;
-      }
-      const payout = estimatePayout(service.default_amount, percentage);
-      preview.textContent = 'Profissional ' + percent(percentage) + ' · ' + money(payout) +
-        ' | Espaço ' + percent(100 - percentage) + ' · ' + money(Number(service.default_amount) - payout);
-    }
-    selected?.addEventListener('change', updatePreview);
-    rate.addEventListener('input', updatePreview);
-    row.append(el('div', { className: 'settings-actions' }, ...presets), preview);
-    updatePreview();
-    groupElement.append(row);
-    return { id: service.id, selected, rate };
+const specialties = new Map([
+  ['Psicóloga', 'Psicoterapia individual'],
+  ['Psicopedagoga', 'Psicopedagogia'],
+  ['Professora', 'Reforço escolar'],
+]);
+
+function specialtyServices(catalog, professionals) {
+  return new Map([...specialties].map(([specialty, name]) => {
+    const named = catalog.find((service) => service.name === name);
+    if (named) return [specialty, named.id];
+    const linked = new Set(professionals.filter((professional) => professional.specialty === specialty)
+      .flatMap((professional) => professional.services.filter((link) => link.available_for_booking)
+        .map((link) => link.service_type_id))
+      .filter((id) => catalog.some((service) => service.id === id)));
+    return [specialty, linked.size === 1 ? [...linked][0] : null];
+  }));
+}
+
+function payoutField(container, label, initial) {
+  return field(container, 'payout', label, {
+    type: 'number', min: 0, max: 100, step: '0.01', value: initial,
+  });
+}
+
+function activeField(container, value = true) {
+  return field(container, 'is_active', 'Situação', {
+    value: String(value),
+    options: [{ value: 'true', label: 'Ativo' }, { value: 'false', label: 'Inativo' }],
   });
 }
 
@@ -78,7 +63,7 @@ export async function mount(root, data) {
             p.is_active ? 'Ativo' : 'Inativo',
             el('div', { className: 'row-actions' },
               button('Ver perfil', () => showHistory(data, 'professional', p), 'student-consult-button'),
-              available.length ? button('Editar perfil', () => openForm(p)) : null),
+              available.length ? button('Editar perfil', () => editProfile(p)) : null),
           ];
         }))
       : status('Nenhum profissional encontrado.'));
@@ -93,60 +78,89 @@ export async function mount(root, data) {
     }
   }
 
-  async function openForm(record) {
-    const loading = status('Buscando os tipos de atendimento…');
-    const d = dialog(record ? 'Perfil de ' + record.full_name : 'Novo funcionário', loading);
+  async function saved(d, message) {
+    d.close();
+    feedback.textContent = message;
     try {
-      const services = record ? record.services.filter((link) => link.available_for_booking)
-        : (await data.listServices()).map((service) => ({ service }));
+      await reload();
+    } catch (error) {
+      list.replaceChildren(status('Cadastro salvo. Falha ao atualizar a lista. ' + error.message, true));
+    }
+  }
+
+  function editProfile(record) {
+    const form = el('form', { className: 'feature-form' });
+    const d = dialog('Perfil de ' + record.full_name, form);
+    const active = activeField(group(form, 'Dados profissionais'), record.is_active);
+    const rates = group(form, 'Repasse');
+    const controls = record.services.filter((link) => link.available_for_booking)
+      .map(({ service, payout_percent }) => ({
+        id: service.id,
+        rate: payoutField(rates, 'Percentual de ' + service.name + ' (%)', payout_percent),
+      }));
+    formSubmit(form, () => data.updatePayouts(record.id, {
+      is_active: active.value === 'true',
+      rates: controls.map(({ id, rate }) => ({ service_type_id: id, payout_percent: rate.valueAsNumber })),
+    }), () => saved(d, 'Repasses atualizados.'));
+  }
+
+  async function openForm() {
+    const loading = status('Buscando os tipos de atendimento…');
+    const d = dialog('Novo funcionário', loading);
+    try {
+      const catalog = await data.listServices();
       if (!d.open) return;
-      if (!services.length) throw new Error('O funcionário precisa de um tipo de atendimento.');
-      const form = el('form', { className: 'feature-form' });
-      if (!record) {
-        const personal = group(form, 'Dados pessoais');
-        field(personal, 'full_name', 'Nome completo', { minLength: 3, maxLength: 160 });
-        field(personal, 'email', 'E-mail fictício', {
-          type: 'email', placeholder: 'profissional01@pi-demo.example.com',
-        });
-        field(personal, 'phone', 'Telefone fictício', {
-          type: 'tel', pattern: '0{10,11}', placeholder: '00000000000',
-        });
-        field(personal, 'cpf', 'CPF fictício', {
-          pattern: 'DEMO-[A-Z0-9\\-]{1,24}', placeholder: 'DEMO-FUNC01',
-        });
+      const offerings = specialtyServices(catalog, records);
+      if (!catalog.length) throw new Error('Cadastre um tipo de atendimento antes de continuar.');
+      const pane = el('div', { className: 'professional-steps' });
+      const first = el('form', { className: 'feature-form' });
+      const personal = group(first, 'Dados pessoais');
+      const name = field(personal, 'full_name', 'Nome completo', { minLength: 3, maxLength: 160 });
+      field(personal, 'email', 'E-mail', { type: 'email', placeholder: 'profissional01@pi-demo.example.com' });
+      field(personal, 'phone', 'Telefone', { type: 'tel', pattern: '0{10,11}', placeholder: '00000000000' });
+      field(personal, 'cpf', 'CPF', { pattern: 'DEMO-[A-Z0-9\\-]{1,24}', placeholder: 'DEMO-FUNC01' });
+      const professional = group(first, 'Dados profissionais');
+      const specialty = field(professional, 'specialty', 'Especialidade', {
+        options: [{ value: '', label: 'Selecione' },
+          ...[...offerings.keys()].map((name) => ({ value: name, label: name }))],
+      });
+      const active = activeField(professional);
+      const error = status('', true);
+      const drafts = new Map();
+      function show(form, focus) {
+        pane.replaceChildren(form);
+        d.scrollTop = 0;
+        focus.focus({ preventScroll: true });
       }
-      const professional = group(form, 'Dados profissionais');
-      if (!record) field(professional, 'specialty', 'Especialidade', { maxLength: 160 });
-      field(professional, 'is_active', 'Situação', {
-        value: String(record?.is_active ?? true),
-        options: [{ value: 'true', label: 'Ativo' }, { value: 'false', label: 'Inativo' }],
-      });
-      const controls = rateFields(form, services, Boolean(record));
-      formSubmit(form, () => {
-        const rates = controls.filter(({ selected }) => !selected || selected.checked)
-          .map(({ id, rate }) => ({ service_type_id: id, payout_percent: rate.valueAsNumber }));
-        if (!rates.length) throw new Error('Selecione um tipo de atendimento e informe o percentual.');
-        const is_active = value(form, 'is_active') === 'true';
-        if (record) return data.updatePayouts(record.id, { is_active, rates });
-        return data.createProfessional({
-          full_name: value(form, 'full_name'),
-          email: value(form, 'email'),
-          phone: value(form, 'phone'),
-          cpf: value(form, 'cpf'),
-          specialty: value(form, 'specialty'),
-          is_active,
-          rates,
-        });
-      }, async () => {
-        d.close();
-        feedback.textContent = record ? 'Repasses atualizados.' : 'Funcionário cadastrado.';
-        try {
-          await reload();
-        } catch (error) {
-          list.replaceChildren(status('Cadastro salvo. Falha ao atualizar a lista. ' + error.message, true));
+      specialty.addEventListener('change', () => { error.textContent = ''; });
+      first.append(error, el('button', { type: 'submit', className: 'new-student-button' }, 'Continuar'));
+      first.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const selected = specialty.value;
+        const serviceId = offerings.get(selected);
+        if (!serviceId) {
+          error.textContent = 'O atendimento desta especialidade está indisponível no catálogo.';
+          return;
         }
+        const second = el('form', { className: 'feature-form' });
+        const rate = payoutField(group(second, 'Repasse · ' + selected), 'Percentual de repasse (%)', drafts.get(selected));
+        const save = formSubmit(second, () => data.createProfessional({
+          full_name: value(first, 'full_name'),
+          email: value(first, 'email'),
+          phone: value(first, 'phone'),
+          cpf: value(first, 'cpf'),
+          specialty: selected,
+          is_active: active.value === 'true',
+          rates: [{ service_type_id: serviceId, payout_percent: rate.valueAsNumber }],
+        }), () => saved(d, 'Funcionário cadastrado.'));
+        second.append(el('div', { className: 'settings-actions' }, button('Voltar', () => {
+          drafts.set(selected, rate.value);
+          show(first, specialty);
+        }), save));
+        show(second, rate);
       });
-      loading.replaceWith(form);
+      loading.replaceWith(pane);
+      show(first, name);
     } catch (error) {
       loading.replaceWith(status(error.message, true));
     }

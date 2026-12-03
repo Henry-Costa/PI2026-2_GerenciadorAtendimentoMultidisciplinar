@@ -30,18 +30,18 @@ export async function mount(root, data) {
     field(personal, 'full_name', 'Nome completo', { minLength: 3, maxLength: 160 });
     field(personal, 'birth_date', 'Data de nascimento', { type: 'date', max: localDate() });
     field(personal, 'care_started_at', 'Início dos atendimentos', { type: 'date', value: localDate() });
-    const documents = group(form, 'Documentos fictícios');
-    field(documents, 'cpf', 'CPF fictício', {
+    const documents = group(form, 'Documentos');
+    field(documents, 'cpf', 'CPF', {
       pattern: 'DEMO-[A-Z0-9\\-]{1,24}', placeholder: 'DEMO-ALUNO01',
     });
-    field(documents, 'rg', 'RG fictício', {
+    field(documents, 'rg', 'RG', {
       pattern: 'DEMO-[A-Z0-9\\-]{1,24}', placeholder: 'DEMO-RG01',
     });
     const contact = group(form, 'Contato');
-    field(contact, 'email', 'E-mail fictício', {
+    field(contact, 'email', 'E-mail', {
       type: 'email', required: false, placeholder: 'aluno01@pi-demo.example.com',
     });
-    field(contact, 'phone', 'Telefone fictício', {
+    field(contact, 'phone', 'Telefone', {
       type: 'tel', required: false, pattern: '0{10,11}', placeholder: '00000000000',
     });
     const d = dialog('Novo aluno', form);
