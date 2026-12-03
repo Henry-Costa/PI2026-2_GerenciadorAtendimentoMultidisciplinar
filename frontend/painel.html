@@ -12,7 +12,7 @@
   <body class="app-body">
     <div class="app-shell" id="app-shell" hidden>
       <aside class="app-sidebar" id="app-sidebar" aria-label="Navegação principal">
-        <a class="sidebar-brand" href="#agenda"
+        <a class="sidebar-brand" href="#dashboard"
           ><span class="sidebar-brand-kicker">ESPAÇO</span><strong>Bianca Petenão</strong
           ><span class="sidebar-brand-compact" aria-hidden="true">BP</span></a
         >
@@ -32,7 +32,7 @@
         </nav>
         <button class="logout-link" id="logout" type="button">
           <span class="navigation-icon" aria-hidden="true">↪</span
-          ><span class="navigation-link-label">Voltar ao início</span>
+          ><span class="navigation-link-label">Sair</span>
         </button>
       </aside>
       <main class="app-main">
@@ -47,17 +47,11 @@
         </header>
         <section class="demo-banner" aria-label="Demonstração">
           <p>
-            <strong>Modo demonstração.</strong> Use dados fictícios. As alterações são descartadas
-            ao recarregar ou sair.
+            <strong>Modo demonstração.</strong>
+            <span id="demo-description">Os cadastros e agendamentos são gravados no Supabase.</span>
           </p>
-          <label for="demo-role"
-            >Perfil da demonstração
-            <select id="demo-role">
-              <option value="admin">Admin</option>
-              <option value="user">Profissional</option>
-            </select>
-          </label>
         </section>
+        <p id="session-feedback" class="feedback error" role="alert" hidden></p>
         <div id="page-content" tabindex="-1"></div>
       </main>
     </div>

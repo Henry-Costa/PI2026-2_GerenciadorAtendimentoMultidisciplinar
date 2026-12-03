@@ -31,22 +31,23 @@
         <div class="login-box">
           <div class="form-heading">
             <p class="eyebrow">Demonstração</p>
-            <h2 id="login-title">Escolha um perfil</h2>
-            <p>Explore a interface com dados fictícios. Use apenas informações de teste.</p>
+            <h2 id="login-title">Acesse o painel</h2>
+            <p>Entre com sua conta da apresentação.</p>
           </div>
-          <div class="demo-access">
-            <a class="submit-button" href="painel.html?perfil=admin"
-              >Acessar como admin</a
-            >
-            <a class="secondary-button" href="painel.html?perfil=user#agenda"
-              >Acessar como profissional</a
-            >
-          </div>
+          <form id="login-form">
+            <label for="email">E-mail</label>
+            <input id="email" name="email" type="email" autocomplete="username" required />
+            <label for="password">Senha</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required />
+            <p id="login-feedback" class="feedback error" role="alert" hidden></p>
+            <button type="submit" class="submit-button">Entrar</button>
+          </form>
         </div>
         <p class="form-footer">
           Espaço Bianca Petenão <span aria-hidden="true">·</span> Demonstração interativa
         </p>
       </section>
     </main>
+    <script type="module" src="src/login.js"></script>
   </body>
 </html>

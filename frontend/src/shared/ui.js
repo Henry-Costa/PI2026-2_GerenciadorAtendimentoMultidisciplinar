@@ -67,6 +67,13 @@ export function table(headers, rows) {
 export const one = (value) => (Array.isArray(value) ? value[0] || {} : value || {});
 export const money = (value) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value || 0));
+export const percent = (value) =>
+  new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 2 }).format(Number(value) / 100);
+export function estimatePayout(amount, rate) {
+  const amountInCents = BigInt(Math.round(Number(amount) * 100));
+  const rateInHundredths = BigInt(Math.round(Number(rate) * 100));
+  return Number((amountInCents * rateInHundredths + 5000n) / 10000n) / 100;
+}
 export const dateLabel = (value) =>
   value
     ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(

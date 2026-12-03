@@ -11,13 +11,13 @@ import {
   status,
 } from '../../shared/ui.js';
 export async function mount(root, data) {
-  let records = await data.listServices();
+  let records = await data.listServices({ includeInactive: true });
   const list = el('div');
   function render() {
     list.replaceChildren(
       records.length
         ? table(
-            ['Atendimento', 'Valor padrão', 'Duração', 'Situação', 'Ações'],
+            ['Atendimento', 'Preço', 'Duração', 'Situação', 'Ações'],
             records.map((s) => [
               s.name,
               money(s.default_amount),
@@ -33,7 +33,7 @@ export async function mount(root, data) {
     const form = el('form', { className: 'feature-form' }),
       d = dialog(s.id ? 'Editar atendimento' : 'Novo tipo de atendimento', form);
     field(form, 'name', 'Nome do atendimento', { value: s.name });
-    field(form, 'default_amount', 'Valor padrão (R$)', {
+    field(form, 'default_amount', 'Preço do atendimento (R$)', {
       value: s.default_amount,
       type: 'number',
       min: 0,
@@ -64,16 +64,16 @@ export async function mount(root, data) {
           is_active: value(form, 'is_active') === 'true',
         }),
       async () => {
-        d.close();
-        records = await data.listServices();
+        records = await data.listServices({ includeInactive: true });
         render();
+        d.close();
       },
     );
   }
   root.append(
     toolbar(
       'Tipos de atendimento',
-      'Valores e durações sugeridos para novos vínculos e consultas.',
+      'Preço e duração de cada sessão ou aula.',
       button('Novo tipo', () => edit(), 'new-student-button'),
     ),
     list,

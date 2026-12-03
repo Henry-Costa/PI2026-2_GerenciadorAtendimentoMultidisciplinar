@@ -185,6 +185,22 @@ select:focus-visible {
   width: 18px;
   min-height: 18px;
 }
+.team-filters,
+.team-filters > label:last-child {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 10px;
+}
+.team-filters {
+  flex-wrap: wrap;
+}
+.professional-steps .feedback:empty {
+  display: none;
+}
+.report-payouts {
+  margin-block: 24px;
+}
 .feature-dialog {
   width: min(900px, calc(100vw - 28px));
   max-height: 90dvh;

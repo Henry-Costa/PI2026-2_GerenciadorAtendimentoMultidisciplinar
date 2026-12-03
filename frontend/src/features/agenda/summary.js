@@ -5,8 +5,12 @@ import {
   dialog,
   el,
   field,
+  formSubmit,
   inputDateTime,
   localDate,
+  money,
+  percent,
+  status,
   table,
   timeLabel,
 } from '../../shared/ui.js';
@@ -15,7 +19,7 @@ import { normalizeSearch } from '../../shared/validation.js';
 export const labels = {
   scheduled: 'Aguardando confirmação',
   confirmed: 'Confirmado',
-  completed: 'Concluído',
+  completed: 'Finalizado',
   cancelled: 'Cancelado',
   pending: 'Pendente',
   present: 'Presente',
@@ -74,11 +78,11 @@ export function timeRange(row) {
   return timeLabel(row.starts_at) + ' – ' + timeLabel(row.ends_at);
 }
 
-export function history(data, kind, id) {
-  const records = data.listHistory(kind, id);
+async function history(data, kind, id) {
+  const records = await data.listAppointments({ [kind]: id });
   if (!records.length)
     return el('p', { className: 'agenda-period' }, 'Nenhum atendimento registrado.');
-  const isStudent = kind === 'student_id';
+  const isStudent = kind === 'student';
   return table(
     ['Data', 'Horário', isStudent ? 'Profissional' : 'Aluno', 'Área', 'Status'],
     records.map((row) => [
@@ -91,25 +95,78 @@ export function history(data, kind, id) {
   );
 }
 
-export function details(row) {
+export async function showHistory(data, kind, record) {
+  const loading = status('Carregando histórico…');
+  const modal = dialog(record.full_name, el('section', { className: 'student-profile-view' },
+    el('p', {}, record.specialty || 'Nascimento em ' + dateLabel(record.birth_date)),
+    el('h3', {}, 'Histórico de atendimentos'),
+    loading,
+  ));
+  try {
+    const content = await history(data, kind, record.id);
+    if (modal.open) loading.replaceWith(content);
+  } catch (error) {
+    if (modal.open) loading.replaceWith(status(error.message, true));
+  }
+}
+
+export function details(row, { showFinancial = true, saveAttendance, advanceAppointment, onSaved } = {}) {
   const { student, professional, service } = row.assignment;
-  dialog(
-    'Consulta do aluno',
-    el(
-      'dl',
-      { className: 'student-details' },
-      ...[
-        ['Aluno', student.full_name],
-        ['Data e horário', dateLabel(row.starts_at) + ' · ' + timeRange(row)],
-        ['Profissional', professional.full_name],
-        ['Área', service.name],
-        ['Status', badge(row.status)],
-        ['Presença', labels[row.attendance.status]],
-        ['Sessão', row.session_units === 2 ? 'Dupla' : 'Simples'],
-        ['Frequência', row.series_id ? 'Semanal' : 'Única'],
-      ].map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value))),
-    ),
-  );
+  const body = el('div', {}, el('dl', { className: 'student-details' }, ...[
+    ['Aluno', student.full_name],
+    ['Data e horário', dateLabel(row.starts_at) + ' · ' + timeRange(row)],
+    ['Profissional', professional.full_name],
+    ['Área', service.name],
+    ['Status', badge(row.status)],
+    ['Presença', labels[row.attendance?.status || 'pending']],
+    ...(showFinancial ? [
+      ['Valor do atendimento', money(row.charged_amount)],
+      ['Repasse', row.professional_payout == null ? 'A definir' :
+        [row.professional_payout_percent == null ? null : percent(row.professional_payout_percent),
+          money(row.professional_payout)].filter(Boolean).join(' · ')],
+    ] : []),
+    ['Sessão', row.session_units === 2 ? 'Dupla' : 'Simples'],
+    ['Frequência', row.series_id ? 'Semanal' : 'Única'],
+  ].map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))));
+  const d = dialog('Consulta do aluno', body);
+  if (advanceAppointment && ['scheduled', 'confirmed'].includes(row.status)) {
+    const confirming = row.status === 'scheduled';
+    if (!confirming && Date.parse(row.starts_at) > Date.now()) {
+      body.append(status('A finalização fica disponível a partir do horário do atendimento.'));
+      return;
+    }
+    const form = el('form', { className: 'feature-form' });
+    const outcome = confirming ? null : field(form, 'outcome', 'Resultado do atendimento', {
+      options: [
+        { value: '', label: 'Selecione' },
+        { value: 'present', label: 'Realizado' },
+        { value: 'absent', label: 'Não realizado' },
+      ],
+    });
+    const next = confirming ? 'confirmed' : 'completed';
+    const save = formSubmit(form, () => advanceAppointment(row.id, next, outcome?.value), async () => {
+      d.close();
+      await onSaved(confirming ? 'Atendimento confirmado.' : 'Atendimento finalizado.');
+    });
+    save.textContent = confirming ? 'Confirmar atendimento' : 'Finalizar atendimento';
+    body.append(form);
+    return;
+  }
+  if (!saveAttendance || row.status === 'cancelled') return;
+  if (Date.parse(row.starts_at) > Date.now()) {
+    body.append(status('O registro de presença fica disponível no horário da aula.'));
+    return;
+  }
+  const form = el('form', { className: 'feature-form' });
+  const presence = field(form, 'attendance', 'Registrar presença', {
+    value: row.attendance?.status || 'pending',
+    options: ['pending', 'present', 'absent'].map((value) => ({ value, label: labels[value] })),
+  });
+  formSubmit(form, () => saveAttendance(row.id, presence.value), async () => {
+    d.close();
+    await onSaved('Presença atualizada.');
+  });
+  body.append(form);
 }
 
 export function filterOptions(names, first = 'Todos') {
