@@ -7,7 +7,7 @@ import { appointmentForm } from './form.js';
 import { details, filterOptions } from './summary.js';
 
 const labels = {
-  scheduled: 'Agendado', confirmed: 'Confirmado', completed: 'Concluído',
+  scheduled: 'Aguardando confirmação', confirmed: 'Confirmado', completed: 'Finalizado',
   cancelled: 'Cancelado', pending: 'Pendente', present: 'Presente', absent: 'Ausente',
 };
 
@@ -64,8 +64,9 @@ export async function mount(root, data) {
     return button('Consultar', () => details(appointment, {
       showFinancial: admin,
       saveAttendance: admin ? data.recordAttendance : undefined,
-      onAttendanceSaved: async () => {
-        saved.textContent = 'Presença atualizada.';
+      advanceAppointment: admin ? undefined : data.advanceAppointment,
+      onSaved: async (message) => {
+        saved.textContent = message;
         await load();
       },
     }), 'student-consult-button');
@@ -141,7 +142,7 @@ export async function mount(root, data) {
   for (const control of [state, professional, area]) control?.addEventListener('change', render);
   root.append(
     toolbar(admin ? 'Agenda semanal' : 'Minha agenda',
-      admin ? 'Agende um atendimento e confira o horário na agenda.' : 'Confira seus atendimentos por data e horário.',
+      admin ? 'Agende um atendimento e confira o horário na agenda.' : 'Consulte, confirme e finalize seus atendimentos.',
       admin ? button('Novo agendamento', () => appointmentForm(data, mode === 'calendar' ? day : from.value, async (selected) => {
         selectDay(selected);
         if (mode === 'list' && (day < from.value || day > to.value)) {

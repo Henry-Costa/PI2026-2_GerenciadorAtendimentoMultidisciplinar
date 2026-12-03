@@ -22,9 +22,9 @@ No Windows da apresentação, execute em outro PowerShell para abrir o painel co
 
 O painel usa uma sessão local de até uma hora. A autenticação é feita pelo Supabase Auth, e o backend verifica o perfil e as permissões de cada operação. A sessão local é reiniciada ao parar o servidor. Os registros dos três fluxos continuam no Supabase.
 
-### Perfil profissional de leitura
+### Perfil profissional
 
-A conta fictícia de Camila Prado (`func-f1780bfe@pi-demo.example.com`) está vinculada ao cadastro profissional existente. O menu exibe **Minha agenda**, com horários, nomes dos alunos e serviços dos atendimentos dela. O backend filtra os dados pelo identificador da sessão e exige perfil administrativo para alterações, cadastros e relatórios.
+A conta fictícia de Camila Prado (`func-f1780bfe@pi-demo.example.com`) está vinculada ao cadastro profissional existente. O menu exibe **Minha agenda**, com horários, nomes dos alunos e serviços dos atendimentos dela. Em **Consultar**, Camila pode **Confirmar atendimento** e, quando o horário chegar, **Finalizar atendimento** como **Realizado** ou **Não realizado**. O backend confere o vínculo de cada atendimento com a sessão. Cadastros e relatórios exigem perfil administrativo.
 
 ```powershell
 & 'D:\zDuzzyDev\PI-4sem\PI2026-2_GerenciadorAtendimentoMultidisciplinar\backend\demo\abrir-painel.ps1' -Perfil Profissional
@@ -82,6 +82,8 @@ A [migração de percentuais e preços de Indaiatuba](backend/supabase/migration
 
 A [migração da agenda de leitura](backend/supabase/migrations/20261203210200_pi_demo_readonly_professional.sql) restringe a conta profissional à agenda servida pelo backend e aplica a restrição também na API direta do Supabase.
 
+A [migração de confirmação e finalização](backend/supabase/migrations/20261203214215_pi_demo_confirmation_and_completion.sql) permite ao profissional avançar o próprio atendimento e grava o resultado e a presença juntos ao finalizar.
+
 A migração insere o catálogo fictício e cria operações transacionais disponíveis somente para a API. O administrador da demonstração é identificado por metadados administrados pelo Supabase Auth. Ele opera no escopo fictício e possui o papel comum no esquema principal. O cadastro do funcionário cria uma identidade Auth bloqueada e registra perfil e serviços em uma única transação. Uma nova tentativa com o mesmo e-mail fictício recupera a identidade se uma interrupção ocorrer entre essas etapas.
 
 Com o servidor aberto, execute o teste no Edge usando as credenciais protegidas da apresentação.
@@ -94,6 +96,6 @@ O teste grava novos exemplos fictícios e cobre login, cadastro, agendamento, re
 
 Use `-SomenteRepasses` no mesmo script para verificar a presença, os totais por profissional, a exportação CSV e a preservação do repasse de agendamentos anteriores.
 
-Use `-SomenteAgendaComum` para comparar a agenda da profissional com a do administrador e verificar as restrições de acesso pelo navegador e pelo Supabase.
+Use `-SomenteAgendaComum` para comparar a agenda da profissional com a do administrador, testar as restrições de acesso e verificar a confirmação e a finalização de um atendimento fictício.
 
 Consulte [frontend/README.md](frontend/README.md) para a estrutura da interface e [backend/docs/modelagem-banco.md](backend/docs/modelagem-banco.md) para os relacionamentos do banco.

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { createClient } = require('@supabase/supabase-js');
 
-async function verifyReadonlyAgenda(browser, { origin, day, admin, adminPassword, professionalPassword, login, screenshot }) {
+async function verifyProfessionalAgenda(browser, { origin, day, admin, adminPassword, professionalPassword, login, screenshot }) {
   assert.ok(professionalPassword, 'Carregue a credencial da profissional pelo cofre local.');
   const { demoAccounts } = await import('../demo/accounts.mjs');
   const { email, heading } = demoAccounts.professional;
@@ -87,10 +87,67 @@ async function verifyReadonlyAgenda(browser, { origin, day, admin, adminPassword
     const denied = await client.rpc('record_attendance', { p_appointment_id: present.id, p_status: 'present' });
     assert.equal(denied.error?.code, '42501');
     console.log('PASS Supabase recusa a gravação direta de presença e restringe a leitura de tabelas');
+
+    const advance = (id, status, outcome) => page.request.post(origin + '/api/atendimentos/' + id + '/andamento', {
+      headers, data: { status, outcome },
+    });
+    assert.equal((await advance(unrelated.id, 'confirmed')).status(), 404);
+
+    const teamResponse = await adminContext.request.get(origin + '/api/equipe');
+    assert.equal(teamResponse.status(), 200);
+    const team = await teamResponse.json();
+    const qualification = team.find((member) => member.id === profile.id)?.services
+      .find((link) => link.available_for_booking && link.service.is_active);
+    assert.ok(qualification, 'É preciso um serviço fictício disponível para testar o andamento.');
+    const student = expected[0].assignment.student;
+    const quarterHour = 15 * 60000;
+    const latest = Math.floor((Date.now() - 3600000) / quarterHour) * quarterHour;
+    const dayStart = Date.parse(day + 'T00:00:00-03:00');
+    const duration = qualification.service.default_duration_minutes * 60000;
+    const starts = Array.from({ length: 40 }, (_, index) => latest - index * quarterHour)
+      .find((start) => start >= dayStart && !all.some((row) => row.status !== 'cancelled' &&
+        (row.assignment.professional.id === profile.id || row.assignment.student.id === student.id) &&
+        start < Date.parse(row.ends_at) && start + duration > Date.parse(row.starts_at)));
+    assert.ok(starts, 'É preciso um horário passado livre no dia da demonstração.');
+
+    const booked = await adminContext.request.post(origin + '/api/atendimentos', {
+      headers,
+      data: {
+        student_id: student.id, professional_id: profile.id,
+        service_type_id: qualification.service_type_id, starts_at: new Date(starts).toISOString(),
+      },
+    });
+    assert.equal(booked.status(), 201);
+    const { id } = await booked.json();
+    assert.equal((await advance(id, 'completed', 'absent')).status(), 409);
+    await page.reload();
+    const hour = new Intl.DateTimeFormat('pt-BR', {
+      timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit',
+    }).format(starts);
+    const card = page.getByRole('article').filter({ hasText: student.full_name })
+      .filter({ has: page.getByText(hour, { exact: true }) });
+    await card.getByText(/Aguardando confirmação/).waitFor();
+    await card.getByRole('button', { name: 'Consultar' }).click();
+    await modal.getByRole('button', { name: 'Confirmar atendimento' }).click();
+    await card.getByText(/Confirmado/).waitFor();
+    await card.getByRole('button', { name: 'Consultar' }).click();
+    await modal.getByLabel('Resultado do atendimento').selectOption('absent');
+    await modal.getByRole('button', { name: 'Finalizar atendimento' }).click();
+    await card.getByText(/Finalizado.*Ausente/).waitFor();
+    await page.reload();
+    await card.getByText(/Finalizado.*Ausente/).waitFor();
+    await screenshot(page, '02-atendimento-finalizado');
+    const persisted = await adminContext.request.get(origin + '/api/atendimentos?' + period);
+    assert.equal(persisted.status(), 200);
+    const result = (await persisted.json()).find((row) => row.id === id);
+    assert.equal(result?.status, 'completed');
+    assert.equal(result?.attendance.status, 'absent');
+    assert.equal((await advance(id, 'completed', 'present')).status(), 409);
+    console.log('PASS confirmação e finalização pela interface, com persistência e escopo do profissional');
   } finally {
     await page.close();
     await adminContext.close();
   }
 }
 
-module.exports = { verifyReadonlyAgenda };
+module.exports = { verifyProfessionalAgenda };

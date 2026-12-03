@@ -19,7 +19,7 @@ import { normalizeSearch } from '../../shared/validation.js';
 export const labels = {
   scheduled: 'Aguardando confirmação',
   confirmed: 'Confirmado',
-  completed: 'Concluído',
+  completed: 'Finalizado',
   cancelled: 'Cancelado',
   pending: 'Pendente',
   present: 'Presente',
@@ -110,7 +110,7 @@ export async function showHistory(data, kind, record) {
   }
 }
 
-export function details(row, { showFinancial = true, saveAttendance, onAttendanceSaved } = {}) {
+export function details(row, { showFinancial = true, saveAttendance, advanceAppointment, onSaved } = {}) {
   const { student, professional, service } = row.assignment;
   const body = el('div', {}, el('dl', { className: 'student-details' }, ...[
     ['Aluno', student.full_name],
@@ -129,6 +129,29 @@ export function details(row, { showFinancial = true, saveAttendance, onAttendanc
     ['Frequência', row.series_id ? 'Semanal' : 'Única'],
   ].map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))));
   const d = dialog('Consulta do aluno', body);
+  if (advanceAppointment && ['scheduled', 'confirmed'].includes(row.status)) {
+    const confirming = row.status === 'scheduled';
+    if (!confirming && Date.parse(row.starts_at) > Date.now()) {
+      body.append(status('A finalização fica disponível a partir do horário do atendimento.'));
+      return;
+    }
+    const form = el('form', { className: 'feature-form' });
+    const outcome = confirming ? null : field(form, 'outcome', 'Resultado do atendimento', {
+      options: [
+        { value: '', label: 'Selecione' },
+        { value: 'present', label: 'Realizado' },
+        { value: 'absent', label: 'Não realizado' },
+      ],
+    });
+    const next = confirming ? 'confirmed' : 'completed';
+    const save = formSubmit(form, () => advanceAppointment(row.id, next, outcome?.value), async () => {
+      d.close();
+      await onSaved(confirming ? 'Atendimento confirmado.' : 'Atendimento finalizado.');
+    });
+    save.textContent = confirming ? 'Confirmar atendimento' : 'Finalizar atendimento';
+    body.append(form);
+    return;
+  }
   if (!saveAttendance || row.status === 'cancelled') return;
   if (Date.parse(row.starts_at) > Date.now()) {
     body.append(status('O registro de presença fica disponível no horário da aula.'));
@@ -141,7 +164,7 @@ export function details(row, { showFinancial = true, saveAttendance, onAttendanc
   });
   formSubmit(form, () => saveAttendance(row.id, presence.value), async () => {
     d.close();
-    await onAttendanceSaved();
+    await onSaved('Presença atualizada.');
   });
   body.append(form);
 }

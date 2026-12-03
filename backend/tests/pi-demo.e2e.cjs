@@ -5,7 +5,7 @@ const { join } = require('node:path');
 const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
 const { verifyPayments } = require('./payments.cjs');
-const { verifyReadonlyAgenda } = require('./readonly-agenda.cjs');
+const { verifyProfessionalAgenda } = require('./professional-agenda.cjs');
 
 const origin = 'http://127.0.0.1:' + (process.env.PORT || 4173);
 const admin = 'admin@pi-demo.example.com';
@@ -130,7 +130,7 @@ async function main() {
   try {
     await verifyUnauthorized(browser);
     if (process.env.PI_DEMO_TEST_READONLY === '1') {
-      await verifyReadonlyAgenda(browser, { origin, day, admin, adminPassword, professionalPassword, login, screenshot });
+      await verifyProfessionalAgenda(browser, { origin, day, admin, adminPassword, professionalPassword, login, screenshot });
       return;
     }
     const context = await browser.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' });

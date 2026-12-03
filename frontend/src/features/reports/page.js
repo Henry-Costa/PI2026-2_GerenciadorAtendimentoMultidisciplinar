@@ -145,7 +145,7 @@ export async function mount(root, data) {
                 {
                   scheduled: 'Agendado',
                   confirmed: 'Confirmado',
-                  completed: 'Concluído',
+                  completed: 'Finalizado',
                   cancelled: 'Cancelado',
                 }[a.status],
                 {

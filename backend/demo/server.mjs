@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { authClient, database } from './supabase.mjs';
 import {
+  advanceAppointment,
   bookAppointment,
   createProfessional,
   createStudent,
@@ -121,6 +122,12 @@ api.get('/atendimentos', async (req, res) => {
     ? await listOwnAppointments(profile.id, req.query)
     : await listAppointments(req.query);
   res.json(appointments);
+});
+api.post('/atendimentos/:id/andamento', async (req, res) => {
+  const profile = res.locals.profile;
+  if (profile.role !== 'user') throw new HttpError(403, 'Esta operação é do profissional da agenda.');
+  await advanceAppointment(profile.id, req.params.id, req.body ?? {});
+  res.sendStatus(204);
 });
 api.use((req, res, next) => {
   if (res.locals.profile.role !== 'admin') {

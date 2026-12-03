@@ -34,4 +34,6 @@ export const api = {
   createStudent: (body) => request('/alunos', body),
   bookAppointment: (body) => request('/atendimentos', body),
   recordAttendance: (id, status) => request('/atendimentos/' + encodeURIComponent(id) + '/presenca', { status }),
+  advanceAppointment: (id, status, outcome) =>
+    request('/atendimentos/' + encodeURIComponent(id) + '/andamento', { status, outcome }),
 };

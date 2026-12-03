@@ -253,3 +253,17 @@ export function recordAttendance(actor, id, body) {
     p_status: body.status,
   }));
 }
+
+export function advanceAppointment(actor, id, { status, outcome }) {
+  if (!['confirmed', 'completed'].includes(status) ||
+      (status === 'confirmed' && outcome != null) ||
+      (status === 'completed' && !['present', 'absent'].includes(outcome))) {
+    throw new HttpError(400, 'Escolha a confirmação ou o resultado do atendimento.');
+  }
+  return read(database.rpc('pi_demo_advance_appointment', {
+    p_actor: actor,
+    p_appointment: field(id, 'atendimento', { pattern: uuid }),
+    p_status: status,
+    p_outcome: outcome ?? null,
+  }));
+}
