@@ -17,7 +17,7 @@ export async function mount(root, data) {
     list.replaceChildren(
       records.length
         ? table(
-            ['Atendimento', 'Valor padrão', 'Duração', 'Situação', 'Ações'],
+            ['Atendimento', 'Valor da aula', 'Duração', 'Situação', 'Ações'],
             records.map((s) => [
               s.name,
               money(s.default_amount),
@@ -33,7 +33,7 @@ export async function mount(root, data) {
     const form = el('form', { className: 'feature-form' }),
       d = dialog(s.id ? 'Editar atendimento' : 'Novo tipo de atendimento', form);
     field(form, 'name', 'Nome do atendimento', { value: s.name });
-    field(form, 'default_amount', 'Valor padrão (R$)', {
+    field(form, 'default_amount', 'Valor da aula (R$)', {
       value: s.default_amount,
       type: 'number',
       min: 0,
@@ -73,7 +73,7 @@ export async function mount(root, data) {
   root.append(
     toolbar(
       'Tipos de atendimento',
-      'Valores e durações sugeridos para novos vínculos e consultas.',
+      'Preço cobrado e duração de cada tipo de aula.',
       button('Novo tipo', () => edit(), 'new-student-button'),
     ),
     list,

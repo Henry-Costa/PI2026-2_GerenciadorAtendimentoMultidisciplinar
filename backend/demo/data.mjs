@@ -45,7 +45,7 @@ function phone(value, optional = false) {
 export async function read(query, duplicate = 'Já existe um cadastro com esse e-mail ou documento fictício.') {
   const { data, error } = await query;
   if (!error) return data;
-  if (['PT400', 'PT403', 'PT409'].includes(error.code)) {
+  if (['PT400', 'PT403', 'PT404', 'PT409'].includes(error.code)) {
     throw new HttpError(Number(error.code.slice(2)), error.message);
   }
   if (error.code === '23505') throw new HttpError(409, duplicate);
@@ -84,10 +84,19 @@ export async function saveService(id, body) {
   return displayService(result);
 }
 
-export function listProfessionals() {
-  return read(database.from('profiles')
-    .select('id,full_name,specialty,is_active,services:professional_service_types!inner(service_type_id,service:service_types!inner(pi_demo))')
-    .eq('pi_demo', true).eq('services.service.pi_demo', true).order('full_name'));
+export async function listProfessionals(includeInactive = false) {
+  const query = database.from('profiles')
+    .select(`id,full_name,specialty,is_active,services:professional_service_types!inner(
+      service_type_id,payout_amount,available_for_booking,
+      service:service_types!inner(${serviceFields},pi_demo)
+    )`)
+    .eq('pi_demo', true).eq('services.service.pi_demo', true).order('full_name');
+  if (!includeInactive) query.eq('is_active', true);
+  const records = await read(query);
+  return records.map((professional) => ({
+    ...professional,
+    services: professional.services.map((link) => ({ ...link, service: displayService(link.service) })),
+  }));
 }
 
 export function listStudents() {
@@ -97,21 +106,22 @@ export function listStudents() {
 
 export async function listAppointments({ from, to, student, professional }) {
   const query = database.from('appointments')
-    .select(`id,starts_at,ends_at,status,charged_amount,reminder_recipient,attendance(status),
+    .select(`id,starts_at,ends_at,status,charged_amount,professional_payout,reminder_recipient,attendance(status),
       assignment:student_service_assignments!inner(
         student:students!inner(id,full_name,pi_demo),
         qualification:professional_service_types!inner(
           professional:profiles!inner(id,full_name,pi_demo),
           service:service_types!inner(id,name,pi_demo)
         )
-      )`)
+      )`, { count: 'exact' })
     .eq('assignment.student.pi_demo', true)
     .eq('assignment.qualification.professional.pi_demo', true)
     .eq('assignment.qualification.service.pi_demo', true);
+  let rows;
   if (student || professional) {
     if (student) query.eq('assignment.student.id', field(student, 'aluno', { pattern: uuid }));
     if (professional) query.eq('assignment.qualification.professional.id', field(professional, 'profissional', { pattern: uuid }));
-    query.order('starts_at', { ascending: false }).limit(50);
+    rows = await read(query.order('starts_at', { ascending: false }).order('id').limit(50));
   } else {
     const first = date(from, 'início do período');
     const last = date(to, 'fim do período');
@@ -120,9 +130,18 @@ export async function listAppointments({ from, to, student, professional }) {
     }
     const next = new Date(Date.parse(last + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
     query.gte('starts_at', first + 'T00:00:00-03:00')
-      .lt('starts_at', next + 'T00:00:00-03:00').order('starts_at');
+      .lt('starts_at', next + 'T00:00:00-03:00').order('starts_at').order('id');
+    rows = [];
+    for (;;) {
+      const result = await query.range(rows.length, rows.length + 249);
+      const page = await read(result);
+      rows.push(...page);
+      if (result.count !== null && rows.length >= result.count) break;
+      if (!page.length || result.count === null) {
+        throw new HttpError(503, 'Não foi possível confirmar a lista completa de aulas. Atualize o período.');
+      }
+    }
   }
-  const rows = await read(query);
   return rows.map(({ assignment: { student, qualification }, ...row }) => ({
     ...row,
     assignment: { student, professional: qualification.professional, service: displayService(qualification.service) },
@@ -148,6 +167,21 @@ async function professionalAuth(id, emailAddress) {
   throw new HttpError(503, 'O Supabase Auth não conseguiu vincular o profissional. Tente novamente.');
 }
 
+function professionalRates(body) {
+  const { rates, is_active } = body;
+  if (typeof is_active !== 'boolean' || !Array.isArray(rates) || rates.length < 1 || rates.length > 20) {
+    throw new HttpError(400, 'Confira a situação e informe o repasse de pelo menos um tipo de aula.');
+  }
+  const services = rates.map((rate) => field(rate?.service_type_id, 'tipo de atendimento', { pattern: uuid }));
+  const payouts = rates.map((rate) => rate?.payout_amount);
+  if (new Set(services).size !== services.length || payouts.some((amount) => (
+    !Number.isFinite(amount) || amount < 0 || amount > 9999999999.99 || Number(amount.toFixed(2)) !== amount
+  ))) {
+    throw new HttpError(400, 'Informe um repasse válido para cada tipo de aula.');
+  }
+  return { p_services: services, p_payouts: payouts, p_active: is_active };
+}
+
 export async function createProfessional(body) {
   const address = email(body.email);
   const id = demoUserId(address);
@@ -158,19 +192,21 @@ export async function createProfessional(body) {
     p_phone: phone(body.phone),
     p_cpf: demoDocument(body.cpf, 'CPF fictício'),
     p_specialty: field(body.specialty, 'especialidade'),
-    p_active: body.is_active,
+    ...professionalRates(body),
   };
-  if (typeof values.p_active !== 'boolean' || !Array.isArray(body.service_type_ids) ||
-      body.service_type_ids.length === 0 || body.service_type_ids.length > 20) {
-    throw new HttpError(400, 'Confira a situação e selecione ao menos um tipo de atendimento.');
-  }
-  values.p_services = [...new Set(body.service_type_ids.map((id) => field(id, 'tipo de atendimento', { pattern: uuid })))];
   const services = await listServices();
   if (values.p_services.some((id) => !services.some((service) => service.id === id))) {
     throw new HttpError(400, 'Escolha tipos de atendimento ativos da demonstração.');
   }
   await professionalAuth(id, address);
   return read(database.rpc('pi_demo_create_professional', values));
+}
+
+export function updatePayouts(id, body) {
+  return read(database.rpc('pi_demo_update_payouts', {
+    p_professional: field(id, 'funcionário', { pattern: uuid }),
+    ...professionalRates(body),
+  }));
 }
 
 export function createStudent(body) {
@@ -197,5 +233,16 @@ export function bookAppointment(actor, body) {
     p_professional: field(body.professional_id, 'profissional', { pattern: uuid }),
     p_service: field(body.service_type_id, 'tipo de atendimento', { pattern: uuid }),
     p_start: start,
+  }));
+}
+
+export function recordAttendance(actor, id, body) {
+  if (!['pending', 'present', 'absent'].includes(body.status)) {
+    throw new HttpError(400, 'Escolha a presença da aula.');
+  }
+  return read(database.rpc('pi_demo_record_attendance', {
+    p_actor: actor,
+    p_appointment: field(id, 'aula', { pattern: uuid }),
+    p_status: body.status,
   }));
 }

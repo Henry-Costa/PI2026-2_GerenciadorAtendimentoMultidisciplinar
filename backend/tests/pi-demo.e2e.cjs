@@ -4,6 +4,7 @@ const { mkdir } = require('node:fs/promises');
 const { join } = require('node:path');
 const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
+const { verifyPayments } = require('./payments.cjs');
 
 const origin = 'http://127.0.0.1:' + (process.env.PORT || 4173);
 const admin = 'admin@pi-demo.example.com';
@@ -34,9 +35,9 @@ async function save(page, path, expected) {
   const saved = response(page, path, 'POST');
   await page.getByRole('dialog').getByRole('button', { name: 'Salvar' }).click();
   const result = await saved;
-  const body = await result.json();
-  assert.equal(result.status(), expected, path + ' ' + (body.error ?? ''));
-  return body.id;
+  const body = result.status() === 204 ? null : await result.json();
+  assert.equal(result.status(), expected, path + ' ' + (body?.error ?? ''));
+  return body?.id;
 }
 
 async function visible(locator) {
@@ -62,13 +63,13 @@ async function screenshot(page, name) {
   });
 }
 
-async function appointment(page, hour, student, professional) {
+async function appointment(page, hour, student, professional, serviceName = service, date = day) {
   await page.getByRole('button', { name: 'Novo agendamento' }).click();
   const form = page.getByRole('dialog');
   await form.locator('[name=student_id]').selectOption({ label: student });
   await form.locator('[name=professional_id]').selectOption({ label: professional });
-  await form.locator('[name=service_type_id]').selectOption({ label: service });
-  await form.getByLabel('Início (horário de Brasília)').fill(day + 'T' + hour);
+  await form.locator('[name=service_type_id]').selectOption({ label: serviceName });
+  await form.getByLabel('Início (horário de Brasília)').fill(date + 'T' + hour);
 }
 
 async function verifyUnauthorized(browser) {
@@ -113,10 +114,21 @@ async function main() {
   assert.ok(adminPassword && observerPassword, 'Carregue as duas credenciais pelo cofre local.');
   if (evidence) await mkdir(evidence, { recursive: true });
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  let page, testProfessional;
+  async function deactivateTestProfessional() {
+    if (!testProfessional) return;
+    const { id, serviceId, rate } = testProfessional;
+    const result = await page.request.post(origin + '/api/equipe/' + id + '/repasses', {
+      headers: { Origin: origin },
+      data: { is_active: false, rates: [{ service_type_id: serviceId, payout_amount: rate }] },
+    });
+    assert.equal(result.status(), 204);
+    testProfessional = undefined;
+  }
   try {
     await verifyUnauthorized(browser);
     const context = await browser.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' });
-    const page = await context.newPage();
+    page = await context.newPage();
     page.setDefaultTimeout(20000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.name));
@@ -127,6 +139,11 @@ async function main() {
     await visible(page.getByRole('heading', { name: 'Dashboard', exact: true }));
     if (expectedProfile) assert.equal(await page.locator('#profile-name').innerText(), expectedProfile);
     console.log('PASS senha inválida recusada e login correto com nome administrativo conferido');
+    if (process.env.PI_DEMO_TEST_PAYOUT_ONLY === '1') {
+      await verifyPayments(page, { origin, appointment, save, screenshot });
+      assert.deepEqual(errors, []);
+      return;
+    }
 
     await page.setViewportSize({ width: 1280, height: 640 });
     const reportLink = page.getByRole('link', { name: 'Relatórios', exact: true });
@@ -194,8 +211,11 @@ async function main() {
     await form.getByLabel('Telefone fictício').fill('00000000000');
     await form.getByLabel('CPF fictício').fill('DEMO-FUNC-' + suffix);
     await form.getByLabel('Especialidade').fill(service);
-    await form.getByRole('checkbox', { name: service }).check();
+    const serviceCheck = form.getByRole('checkbox', { name: service });
+    await serviceCheck.check();
+    await form.getByLabel('Repasse de ' + service + ' (R$)').fill('65');
     const professionalId = await save(page, 'equipe', 201);
+    testProfessional = { id: professionalId, serviceId: serviceIdToSave, rate: 65 };
     await visible(page.getByRole('cell', { name: professional, exact: true }));
     await page.reload();
     await visible(page.getByRole('cell', { name: professional, exact: true }));
@@ -264,6 +284,7 @@ async function main() {
     const adjacentId = (await requests.find((res) => res.status() === 201).json()).id;
     console.log('PASS horário adjacente permitido e concorrência serializada ([201, 409])');
 
+    await deactivateTestProfessional();
     await page.getByRole('button', { name: 'Sair' }).click();
     await page.waitForURL('**/index.html');
     assert.equal((await page.request.get(origin + '/api/auth/session')).status(), 401);
@@ -271,7 +292,11 @@ async function main() {
     console.log('PASS encerramento da sessão e navegador sem exceções JavaScript');
     console.log(JSON.stringify({ suffix, day, professionalId, studentId, appointmentId, adjacentId }));
   } finally {
-    await browser.close();
+    try {
+      await deactivateTestProfessional();
+    } finally {
+      await browser.close();
+    }
   }
 }
 

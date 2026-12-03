@@ -57,6 +57,16 @@ export async function mount(root, data) {
     history.replaceState(null, '', url);
   }
 
+  function consultationButton(appointment) {
+    return button('Consultar', () => details(appointment, {
+      saveAttendance: data.recordAttendance,
+      onAttendanceSaved: async () => {
+        saved.textContent = 'Presença atualizada.';
+        await load();
+      },
+    }), 'student-consult-button');
+  }
+
   function render() {
     const rows = records.filter((a) => {
       const { student, professional: employee, service } = a.assignment;
@@ -69,7 +79,7 @@ export async function mount(root, data) {
       list.replaceChildren(calendar(day, rows, (selected) => {
         selectDay(selected);
         load();
-      }, (appointment) => button('Consultar', () => details(appointment), 'student-consult-button'), labels));
+      }, consultationButton, labels));
       return;
     }
     list.replaceChildren(rows.length
@@ -78,7 +88,7 @@ export async function mount(root, data) {
           el('div', {}, dateLabel(a.starts_at), el('br'), timeLabel(a.starts_at) + ' – ' + timeLabel(a.ends_at)),
           a.assignment.student.full_name, a.assignment.professional.full_name, a.assignment.service.name,
           labels[a.status] || a.status, labels[a.attendance?.status] || 'Pendente',
-          button('Consultar', () => details(a), 'student-consult-button'),
+          consultationButton(a),
         ]))
       : status('Nenhum atendimento no período ou nos filtros selecionados.'));
   }

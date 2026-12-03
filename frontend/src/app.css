@@ -185,6 +185,27 @@ select:focus-visible {
   width: 18px;
   min-height: 18px;
 }
+.class-rate {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.feature-form .class-rate-choice,
+.team-filters,
+.team-filters > label:last-child {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 10px;
+}
+.team-filters {
+  flex-wrap: wrap;
+}
+.report-payouts {
+  margin-block: 24px;
+}
 .feature-dialog {
   width: min(900px, calc(100vw - 28px));
   max-height: 90dvh;

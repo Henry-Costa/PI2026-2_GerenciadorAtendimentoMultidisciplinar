@@ -5,8 +5,10 @@ import {
   dialog,
   el,
   field,
+  formSubmit,
   inputDateTime,
   localDate,
+  money,
   status,
   table,
   timeLabel,
@@ -107,25 +109,36 @@ export async function showHistory(data, kind, record) {
   }
 }
 
-export function details(row) {
+export function details(row, { saveAttendance, onAttendanceSaved } = {}) {
   const { student, professional, service } = row.assignment;
-  dialog(
-    'Consulta do aluno',
-    el(
-      'dl',
-      { className: 'student-details' },
-      ...[
-        ['Aluno', student.full_name],
-        ['Data e horário', dateLabel(row.starts_at) + ' · ' + timeRange(row)],
-        ['Profissional', professional.full_name],
-        ['Área', service.name],
-        ['Status', badge(row.status)],
-        ['Presença', labels[row.attendance?.status || 'pending']],
-        ['Sessão', row.session_units === 2 ? 'Dupla' : 'Simples'],
-        ['Frequência', row.series_id ? 'Semanal' : 'Única'],
-      ].map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value))),
-    ),
-  );
+  const body = el('div', {}, el('dl', { className: 'student-details' }, ...[
+    ['Aluno', student.full_name],
+    ['Data e horário', dateLabel(row.starts_at) + ' · ' + timeRange(row)],
+    ['Profissional', professional.full_name],
+    ['Área', service.name],
+    ['Status', badge(row.status)],
+    ['Presença', labels[row.attendance?.status || 'pending']],
+    ['Valor da aula', money(row.charged_amount)],
+    ['Repasse por aula', row.professional_payout == null ? 'A definir' : money(row.professional_payout)],
+    ['Sessão', row.session_units === 2 ? 'Dupla' : 'Simples'],
+    ['Frequência', row.series_id ? 'Semanal' : 'Única'],
+  ].map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))));
+  const d = dialog('Consulta do aluno', body);
+  if (!saveAttendance || row.status === 'cancelled') return;
+  if (Date.parse(row.starts_at) > Date.now()) {
+    body.append(status('O registro de presença fica disponível no horário da aula.'));
+    return;
+  }
+  const form = el('form', { className: 'feature-form' });
+  const presence = field(form, 'attendance', 'Registrar presença', {
+    value: row.attendance?.status || 'pending',
+    options: ['pending', 'present', 'absent'].map((value) => ({ value, label: labels[value] })),
+  });
+  formSubmit(form, () => saveAttendance(row.id, presence.value), async () => {
+    d.close();
+    await onAttendanceSaved();
+  });
+  body.append(form);
 }
 
 export function filterOptions(names, first = 'Todos') {

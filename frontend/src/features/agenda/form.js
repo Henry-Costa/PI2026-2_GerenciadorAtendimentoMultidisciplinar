@@ -41,17 +41,20 @@ export async function appointmentForm(data, day, onSaved) {
 
     function preview() {
       const selected = services.find((v) => v.id === service.value);
+      const chosen = active.find((v) => v.id === professional.value);
+      const rate = chosen?.services.find((link) => link.service_type_id === service.value)?.payout_amount;
       end.value = selected && start.value
         ? inputDateTime(endOfSession(instant(start.value), selected.default_duration_minutes, 1))
         : '';
       duration.textContent = selected
-        ? `${selected.default_duration_minutes} minutos · ${money(selected.default_amount)}`
+        ? `${selected.default_duration_minutes} minutos · Aula ${money(selected.default_amount)} · Repasse ${rate == null ? 'a definir' : money(rate)}`
         : '';
     }
 
     professional.addEventListener('change', () => {
       const chosen = active.find((v) => v.id === professional.value);
-      const compatible = services.filter((v) => chosen?.services.some((s) => s.service_type_id === v.id));
+      const compatible = services.filter((v) =>
+        chosen?.services.some((s) => s.service_type_id === v.id && s.available_for_booking));
       service.replaceChildren(
         el('option', { value: '' }, compatible.length ? 'Selecione' : 'Nenhum serviço disponível'),
         ...compatible.map((v) => el('option', { value: v.id }, v.name)),

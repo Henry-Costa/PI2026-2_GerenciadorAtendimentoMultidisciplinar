@@ -24,12 +24,14 @@ export async function request(path, body) {
 }
 
 export const api = {
-  listProfessionals: () => request('/equipe'),
+  listProfessionals: ({ includeInactive } = {}) => request(includeInactive ? '/equipe?inativos=1' : '/equipe'),
   listStudents: () => request('/alunos'),
   listServices: ({ includeInactive } = {}) => request(includeInactive ? '/servicos?catalogo=1' : '/servicos'),
   saveService: (id, body) => request('/servicos' + (id ? '/' + encodeURIComponent(id) : ''), body),
   listAppointments: (range) => request('/atendimentos?' + new URLSearchParams(range)),
   createProfessional: (body) => request('/equipe', body),
+  updatePayouts: (id, body) => request('/equipe/' + encodeURIComponent(id) + '/repasses', body),
   createStudent: (body) => request('/alunos', body),
   bookAppointment: (body) => request('/atendimentos', body),
+  recordAttendance: (id, status) => request('/atendimentos/' + encodeURIComponent(id) + '/presenca', { status }),
 };

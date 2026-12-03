@@ -13,7 +13,9 @@ import {
   listServices,
   listStudents,
   read,
+  recordAttendance,
   saveService,
+  updatePayouts,
 } from './data.mjs';
 
 const host = '127.0.0.1';
@@ -114,13 +116,21 @@ api.get('/auth/session', (req, res) => res.json(res.locals.profile));
 api.get('/servicos', async (req, res) => res.json(await listServices(req.query.catalogo === '1')));
 api.post('/servicos', async (req, res) => res.status(201).json(await saveService(null, req.body ?? {})));
 api.post('/servicos/:id', async (req, res) => res.json(await saveService(req.params.id, req.body ?? {})));
-api.get('/equipe', async (req, res) => res.json(await listProfessionals()));
+api.get('/equipe', async (req, res) => res.json(await listProfessionals(req.query.inativos === '1')));
 api.get('/alunos', async (req, res) => res.json(await listStudents()));
 api.get('/atendimentos', async (req, res) => res.json(await listAppointments(req.query)));
 api.post('/equipe', async (req, res) => res.status(201).json({ id: await createProfessional(req.body ?? {}) }));
+api.post('/equipe/:id/repasses', async (req, res) => {
+  await updatePayouts(req.params.id, req.body ?? {});
+  res.sendStatus(204);
+});
 api.post('/alunos', async (req, res) => res.status(201).json({ id: await createStudent(req.body ?? {}) }));
 api.post('/atendimentos', async (req, res) => {
   res.status(201).json({ id: await bookAppointment(res.locals.profile.id, req.body ?? {}) });
+});
+api.post('/atendimentos/:id/presenca', async (req, res) => {
+  await recordAttendance(res.locals.profile.id, req.params.id, req.body ?? {});
+  res.sendStatus(204);
 });
 
 api.use((req, res) => res.status(404).json({ error: 'Operação indisponível na demonstração.' }));
