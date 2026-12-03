@@ -87,7 +87,7 @@ export async function saveService(id, body) {
 export async function listProfessionals(includeInactive = false) {
   const query = database.from('profiles')
     .select(`id,full_name,specialty,is_active,services:professional_service_types!inner(
-      service_type_id,payout_amount,available_for_booking,
+      service_type_id,payout_percent,available_for_booking,
       service:service_types!inner(${serviceFields},pi_demo)
     )`)
     .eq('pi_demo', true).eq('services.service.pi_demo', true).order('full_name');
@@ -106,7 +106,7 @@ export function listStudents() {
 
 export async function listAppointments({ from, to, student, professional }) {
   const query = database.from('appointments')
-    .select(`id,starts_at,ends_at,status,charged_amount,professional_payout,reminder_recipient,attendance(status),
+    .select(`id,starts_at,ends_at,status,charged_amount,professional_payout,professional_payout_percent,reminder_recipient,attendance(status),
       assignment:student_service_assignments!inner(
         student:students!inner(id,full_name,pi_demo),
         qualification:professional_service_types!inner(
@@ -170,16 +170,16 @@ async function professionalAuth(id, emailAddress) {
 function professionalRates(body) {
   const { rates, is_active } = body;
   if (typeof is_active !== 'boolean' || !Array.isArray(rates) || rates.length < 1 || rates.length > 20) {
-    throw new HttpError(400, 'Confira a situação e informe o repasse de pelo menos um tipo de aula.');
+    throw new HttpError(400, 'Confira a situação e informe o percentual de pelo menos um tipo de atendimento.');
   }
   const services = rates.map((rate) => field(rate?.service_type_id, 'tipo de atendimento', { pattern: uuid }));
-  const payouts = rates.map((rate) => rate?.payout_amount);
-  if (new Set(services).size !== services.length || payouts.some((amount) => (
-    !Number.isFinite(amount) || amount < 0 || amount > 9999999999.99 || Number(amount.toFixed(2)) !== amount
+  const percentages = rates.map((rate) => rate?.payout_percent);
+  if (new Set(services).size !== services.length || percentages.some((percent) => (
+    !Number.isFinite(percent) || percent < 0 || percent > 100 || Number(percent.toFixed(2)) !== percent
   ))) {
-    throw new HttpError(400, 'Informe um repasse válido para cada tipo de aula.');
+    throw new HttpError(400, 'Informe um percentual de 0% a 100% para cada tipo de atendimento.');
   }
-  return { p_services: services, p_payouts: payouts, p_active: is_active };
+  return { p_services: services, p_percentages: percentages, p_active: is_active };
 }
 
 export async function createProfessional(body) {
@@ -199,11 +199,11 @@ export async function createProfessional(body) {
     throw new HttpError(400, 'Escolha tipos de atendimento ativos da demonstração.');
   }
   await professionalAuth(id, address);
-  return read(database.rpc('pi_demo_create_professional', values));
+  return read(database.rpc('pi_demo_create_professional_with_percentages', values));
 }
 
 export function updatePayouts(id, body) {
-  return read(database.rpc('pi_demo_update_payouts', {
+  return read(database.rpc('pi_demo_update_payout_percentages', {
     p_professional: field(id, 'funcionário', { pattern: uuid }),
     ...professionalRates(body),
   }));

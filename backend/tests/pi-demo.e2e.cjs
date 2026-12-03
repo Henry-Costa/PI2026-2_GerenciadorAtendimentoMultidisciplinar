@@ -17,7 +17,7 @@ const suffix = randomUUID().slice(0, 8).toUpperCase();
 const day = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
 }).format(new Date());
-const service = 'Psicóloga';
+const service = 'Psicoterapia individual';
 
 async function login(page, email, password) {
   await page.goto(origin);
@@ -120,7 +120,7 @@ async function main() {
     const { id, serviceId, rate } = testProfessional;
     const result = await page.request.post(origin + '/api/equipe/' + id + '/repasses', {
       headers: { Origin: origin },
-      data: { is_active: false, rates: [{ service_type_id: serviceId, payout_amount: rate }] },
+      data: { is_active: false, rates: [{ service_type_id: serviceId, payout_percent: rate }] },
     });
     assert.equal(result.status(), 204);
     testProfessional = undefined;
@@ -180,7 +180,7 @@ async function main() {
     }
     console.log('PASS menu lateral, seleção repetida e histórico do navegador mantêm o topo');
     await page.getByRole('link', { name: 'Tipos de atendimento', exact: true }).click();
-    for (const name of ['Psicóloga', 'Psicopedagoga', 'Professora']) {
+    for (const name of [service, 'Psicopedagogia', 'Reforço escolar']) {
       await visible(page.getByRole('cell', { name, exact: true }));
     }
     assert.equal(await page.getByRole('cell', { name: /Fonoaudiologia/i }).count(), 0);
@@ -210,10 +210,10 @@ async function main() {
     await form.getByLabel('E-mail fictício').fill('func-' + suffix.toLowerCase() + '@pi-demo.example.com');
     await form.getByLabel('Telefone fictício').fill('00000000000');
     await form.getByLabel('CPF fictício').fill('DEMO-FUNC-' + suffix);
-    await form.getByLabel('Especialidade').fill(service);
+    await form.getByLabel('Especialidade').fill('Psicóloga');
     const serviceCheck = form.getByRole('checkbox', { name: service });
     await serviceCheck.check();
-    await form.getByLabel('Repasse de ' + service + ' (R$)').fill('65');
+    await form.getByLabel('Percentual de ' + service + ' (%)').fill('65');
     const professionalId = await save(page, 'equipe', 201);
     testProfessional = { id: professionalId, serviceId: serviceIdToSave, rate: 65 };
     await visible(page.getByRole('cell', { name: professional, exact: true }));

@@ -1,5 +1,5 @@
 import {
-  dialog, el, field, formSubmit, group, inputDateTime, instant, money, status,
+  dialog, el, field, formSubmit, group, inputDateTime, instant, money, percent, estimatePayout, status,
 } from '../../shared/ui.js';
 import { endOfSession } from './scheduling.js';
 
@@ -42,12 +42,15 @@ export async function appointmentForm(data, day, onSaved) {
     function preview() {
       const selected = services.find((v) => v.id === service.value);
       const chosen = active.find((v) => v.id === professional.value);
-      const rate = chosen?.services.find((link) => link.service_type_id === service.value)?.payout_amount;
+      const rate = chosen?.services.find((link) => link.service_type_id === service.value)?.payout_percent;
       end.value = selected && start.value
         ? inputDateTime(endOfSession(instant(start.value), selected.default_duration_minutes, 1))
         : '';
+      const split = selected && rate != null
+        ? percent(rate) + ' · ' + money(estimatePayout(selected.default_amount, rate))
+        : 'a definir';
       duration.textContent = selected
-        ? `${selected.default_duration_minutes} minutos · Aula ${money(selected.default_amount)} · Repasse ${rate == null ? 'a definir' : money(rate)}`
+        ? `${selected.default_duration_minutes} minutos · Atendimento ${money(selected.default_amount)} · Repasse ${split}`
         : '';
     }
 

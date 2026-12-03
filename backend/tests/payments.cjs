@@ -9,6 +9,7 @@ const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: '
 const displayMoney = (amount) => currency.format(amount).replace(/\s/g, ' ');
 
 async function verifyPayments(page, { origin, appointment, save, screenshot }) {
+  const { estimatePayout } = await import('../../frontend/src/shared/ui.js');
   async function read(endpoint) {
     const result = await page.request.get(origin + '/api/' + endpoint);
     const data = await result.json();
@@ -19,15 +20,15 @@ async function verifyPayments(page, { origin, appointment, save, screenshot }) {
   await page.getByRole('link', { name: 'Equipe', exact: true }).click();
   const team = await read('equipe');
   const presentations = [
-    ['Camila Prado', 'Psicóloga'],
-    ['Carolina Vale', 'Psicopedagoga'],
-    ['Marina Alencar', 'Professora'],
-  ].map(([name, specialty]) => {
+    ['Camila Prado', 'Psicóloga', 'Psicoterapia individual'],
+    ['Carolina Vale', 'Psicopedagoga', 'Psicopedagogia'],
+    ['Marina Alencar', 'Professora', 'Reforço escolar'],
+  ].map(([name, specialty, className]) => {
     const professional = team.find((entry) => entry.full_name === name && entry.specialty === specialty);
     const available = professional?.services.filter((link) => link.available_for_booking);
     assert.equal(available?.length, 1);
-    assert.equal(available[0].service.name, specialty);
-    assert.ok(available[0].payout_amount != null);
+    assert.equal(available[0].service.name, className);
+    assert.ok(available[0].payout_percent != null);
     return { professional, link: available[0] };
   });
   for (const { professional, link } of presentations) {
@@ -37,9 +38,21 @@ async function verifyPayments(page, { origin, appointment, save, screenshot }) {
     await row.waitFor();
     const text = (await row.innerText()).replace(/\s/g, ' ');
     assert.ok(text.includes(displayMoney(link.service.default_amount)));
-    assert.ok(text.includes(displayMoney(link.payout_amount)));
+    assert.ok(text.includes(displayMoney(estimatePayout(link.service.default_amount, link.payout_percent))));
   }
   await screenshot(page, '01-equipe-valores-e-repasses');
+  const example = presentations[0];
+  const exampleRow = page.getByRole('row').filter({ hasText: example.professional.full_name });
+  await exampleRow.getByRole('button', { name: 'Editar perfil' }).click();
+  const profile = page.getByRole('dialog');
+  await profile.getByRole('button', { name: '70% para o profissional' }).waitFor();
+  await screenshot(page, '03-percentual-no-perfil');
+  await profile.getByRole('button', { name: 'Fechar' }).click();
+  const invalidRate = await page.request.post(origin + '/api/equipe/' + example.professional.id + '/repasses', {
+    headers: { Origin: origin },
+    data: { is_active: true, rates: [{ service_type_id: example.link.service_type_id, payout_percent: 101 }] },
+  });
+  assert.equal(invalidRate.status(), 400);
 
   const interval = 15 * 60000;
   const before = Math.floor((Date.now() - 2 * 3600000) / interval) * interval;
@@ -85,63 +98,82 @@ async function verifyPayments(page, { origin, appointment, save, screenshot }) {
   }
   console.log('PASS aulas pendentes ficam fora dos repasses a pagar');
 
-  await page.getByRole('link', { name: 'Agenda', exact: true }).click();
-  for (const { id, student, hour } of scheduled) {
-    const card = page.getByRole('article').filter({ hasText: student.full_name })
-      .filter({ has: page.getByText(hour, { exact: true }) });
-    await card.getByRole('button', { name: 'Consultar' }).click();
-    await page.getByLabel('Registrar presença').selectOption('present');
-    await save(page, 'atendimentos/' + id + '/presenca', 204);
-    await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  }
-  const stored = await read(period);
-  for (const { id, link } of scheduled) {
-    const row = stored.find((entry) => entry.id === id);
-    assert.equal(row?.attendance.status, 'present');
-    assert.equal(Number(row.charged_amount), Number(link.service.default_amount));
-    assert.equal(Number(row.professional_payout), Number(link.payout_amount));
-  }
-
-  await openReport();
-  await page.reload();
-  await openReport();
-  for (const { professional } of presentations) {
-    const total = stored.filter((row) => row.assignment.professional.id === professional.id &&
-      row.status !== 'cancelled' && row.attendance?.status === 'present')
-      .reduce((sum, row) => sum + Math.round(Number(row.professional_payout) * 100), 0) / 100;
-    const summary = page.locator('.report-payouts').getByRole('row').filter({ hasText: professional.full_name });
-    assert.equal((await summary.getByRole('cell').last().innerText()).replace(/\s/g, ' '), displayMoney(total));
-  }
-  const downloadEvent = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Exportar repasses' }).click();
-  const download = await downloadEvent;
-  assert.match(download.suggestedFilename(), /^repasses-.*\.csv$/);
-  const csv = await readFile(await download.path(), 'utf8');
-  for (const { professional } of presentations) assert.ok(csv.includes(professional.full_name));
-  await screenshot(page, '02-relatorio-de-pagamento');
-  console.log('PASS presença persistida, total por profissional após recarga e exportação CSV');
-
-  const { professional, link } = presentations.at(-1);
-  const originalRate = Number(link.payout_amount);
-  const setRate = async (amount) => {
-    await page.getByRole('link', { name: 'Equipe', exact: true }).click();
-    await page.getByRole('row').filter({ hasText: professional.full_name })
-      .getByRole('button', { name: 'Editar repasses' }).click();
-    await page.getByLabel('Repasse de ' + link.service.name + ' (R$)').fill(String(amount));
-    await save(page, 'equipe/' + professional.id + '/repasses', 204);
-    await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  };
-  await setRate(originalRate + 0.25);
+  const recorded = [];
   try {
-    assert.equal(Number((await read('equipe')).find((item) => item.id === professional.id)
-      .services.find((item) => item.service_type_id === link.service_type_id).payout_amount),
-    originalRate + 0.25);
-    const historical = (await read(period)).find((row) => row.id === scheduled.at(-1).id);
-    assert.equal(Number(historical.professional_payout), originalRate);
+    await page.getByRole('link', { name: 'Agenda', exact: true }).click();
+    for (const { id, student, hour } of scheduled) {
+      const card = page.getByRole('article').filter({ hasText: student.full_name })
+        .filter({ has: page.getByText(hour, { exact: true }) });
+      await card.getByRole('button', { name: 'Consultar' }).click();
+      await page.getByLabel('Registrar presença').selectOption('present');
+      await save(page, 'atendimentos/' + id + '/presenca', 204);
+      recorded.push(id);
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    }
+    const stored = await read(period);
+    for (const { id, link } of scheduled) {
+      const row = stored.find((entry) => entry.id === id);
+      assert.equal(row?.attendance.status, 'present');
+      assert.equal(Number(row.charged_amount), Number(link.service.default_amount));
+      assert.equal(Number(row.professional_payout_percent), Number(link.payout_percent));
+      assert.equal(Number(row.professional_payout), estimatePayout(link.service.default_amount, link.payout_percent));
+    }
+
+    await openReport();
+    await page.reload();
+    await openReport();
+    for (const { professional } of presentations) {
+      const total = stored.filter((row) => row.assignment.professional.id === professional.id &&
+        row.status !== 'cancelled' && row.attendance?.status === 'present')
+        .reduce((sum, row) => sum + Math.round(Number(row.professional_payout) * 100), 0) / 100;
+      const summary = page.locator('.report-payouts').getByRole('row').filter({ hasText: professional.full_name });
+      assert.equal((await summary.getByRole('cell').last().innerText()).replace(/\s/g, ' '), displayMoney(total));
+    }
+    const downloadEvent = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Exportar repasses' }).click();
+    const download = await downloadEvent;
+    assert.match(download.suggestedFilename(), /^repasses-.*\.csv$/);
+    const csv = await readFile(await download.path(), 'utf8');
+    for (const { professional } of presentations) assert.ok(csv.includes(professional.full_name));
+    await screenshot(page, '02-relatorio-de-pagamento');
+    console.log('PASS presença persistida, total por profissional após recarga e exportação CSV');
+
+    const { professional, link } = presentations.at(-1);
+    const originalRate = Number(link.payout_percent);
+    const setRate = async (amount) => {
+      await page.getByRole('link', { name: 'Equipe', exact: true }).click();
+      await page.getByRole('row').filter({ hasText: professional.full_name })
+        .getByRole('button', { name: 'Editar perfil' }).click();
+      const rate = page.getByLabel('Percentual de ' + link.service.name + ' (%)');
+      if ([50, 70].includes(amount)) {
+        await page.getByRole('button', { name: amount + '% para o profissional' }).click();
+        assert.equal(await rate.inputValue(), String(amount));
+      } else {
+        await rate.fill(String(amount));
+      }
+      await save(page, 'equipe/' + professional.id + '/repasses', 204);
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    };
+    const updatedRate = originalRate === 70 ? 50 : 70;
+    await setRate(updatedRate);
+    try {
+      assert.equal(Number((await read('equipe')).find((item) => item.id === professional.id)
+        .services.find((item) => item.service_type_id === link.service_type_id).payout_percent), updatedRate);
+      const historical = (await read(period)).find((row) => row.id === scheduled.at(-1).id);
+      assert.equal(Number(historical.professional_payout_percent), originalRate);
+      assert.equal(Number(historical.professional_payout), estimatePayout(link.service.default_amount, originalRate));
+    } finally {
+      await setRate(originalRate);
+    }
+    console.log('PASS perfil com opções 70/30 e 50/50 preserva os percentuais e valores já agendados');
   } finally {
-    await setRate(originalRate);
+    for (const id of recorded) {
+      const result = await page.request.post(origin + '/api/atendimentos/' + id + '/presenca', {
+        headers: { Origin: origin }, data: { status: 'pending' },
+      });
+      assert.equal(result.status(), 204);
+    }
   }
-  console.log('PASS edição do repasse afeta aulas futuras e preserva os valores já agendados');
 }
 
 module.exports = { verifyPayments };

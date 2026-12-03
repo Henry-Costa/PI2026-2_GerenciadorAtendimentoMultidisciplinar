@@ -5,6 +5,7 @@ import {
   table,
   toolbar,
   money,
+  percent,
   one,
   localDate,
   addDays,
@@ -74,11 +75,11 @@ export async function mount(root, data) {
 
   function exportCSV() {
     downloadCSV('atendimentos', [
-      ['Data', 'Horário', 'Profissional', 'Atendimento', 'Situação', 'Presença', 'Valor da aula (R$)', 'Repasse registrado (R$)', 'A pagar (R$)'],
+      ['Data', 'Horário', 'Profissional', 'Atendimento', 'Situação', 'Presença', 'Valor da aula (R$)', 'Percentual do profissional (%)', 'Repasse registrado (R$)', 'A pagar (R$)'],
       ...records.map((a) => [
         dateLabel(a.starts_at), timeLabel(a.starts_at), a.assignment.professional.full_name, a.assignment.service.name,
         a.status, one(a.attendance).status, csvAmount(a.charged_amount),
-        csvAmount(a.professional_payout), csvAmount(payableAmount(a)),
+        csvAmount(a.professional_payout_percent), csvAmount(a.professional_payout), csvAmount(payableAmount(a)),
       ]),
     ]);
   }
@@ -136,7 +137,7 @@ export async function mount(root, data) {
       list.replaceChildren(
         records.length
           ? table(
-              ['Data e horário', 'Profissional', 'Atendimento', 'Consulta', 'Presença', 'Valor da aula', 'Repasse a pagar'],
+              ['Data e horário', 'Profissional', 'Atendimento', 'Consulta', 'Presença', 'Valor da aula', 'Percentual do profissional', 'Repasse a pagar'],
               records.map((a) => [
                 dateLabel(a.starts_at) + ' · ' + timeLabel(a.starts_at),
                 one(a.assignment).professional?.full_name || '—',
@@ -154,6 +155,7 @@ export async function mount(root, data) {
                   cancelled: 'Cancelado',
                 }[one(a.attendance).status] || 'Pendente',
                 money(a.charged_amount),
+                a.professional_payout_percent == null ? '—' : percent(a.professional_payout_percent),
                 payableAmount(a) == null ? 'A definir' : money(payableAmount(a)),
               ]),
             )

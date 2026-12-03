@@ -9,6 +9,7 @@ import {
   inputDateTime,
   localDate,
   money,
+  percent,
   status,
   table,
   timeLabel,
@@ -118,8 +119,10 @@ export function details(row, { saveAttendance, onAttendanceSaved } = {}) {
     ['Área', service.name],
     ['Status', badge(row.status)],
     ['Presença', labels[row.attendance?.status || 'pending']],
-    ['Valor da aula', money(row.charged_amount)],
-    ['Repasse por aula', row.professional_payout == null ? 'A definir' : money(row.professional_payout)],
+    ['Valor do atendimento', money(row.charged_amount)],
+    ['Repasse', row.professional_payout == null ? 'A definir' :
+      [row.professional_payout_percent == null ? null : percent(row.professional_payout_percent),
+        money(row.professional_payout)].filter(Boolean).join(' · ')],
     ['Sessão', row.session_units === 2 ? 'Dupla' : 'Simples'],
     ['Frequência', row.series_id ? 'Semanal' : 'Única'],
   ].map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value)))));
